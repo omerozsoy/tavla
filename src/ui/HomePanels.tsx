@@ -841,15 +841,6 @@ export function SeekersPanel({
                     ) : (
                       <span className="seek-avail">{t('online.st.ready')}</span>
                     )}
-                    {/* "{ad}, {alt} ile {üst} puan arasında oynamak istiyor" — aralık dışı bakan da
-                        neden katılamadığını anlasın. Kendi satırımda gösterme. */}
-                    {!self && s.kind === 'seeking' && hasRange && (
-                      <span className="seek-levelmsg">
-                        {hiR != null
-                          ? t('level.seekMsg', { name: s.name, min: loR ?? 0, max: hiR })
-                          : t('level.seekMsgOpen', { name: s.name, min: loR ?? 0 })}
-                      </span>
-                    )}
                   </span>
                   {/* Kendi aramam -> İptal. Başkası seeking -> kuyruğa katıl (eşleş); available -> davet et. */}
                   {self && s.kind === 'seeking' && onCancelSeek ? (
