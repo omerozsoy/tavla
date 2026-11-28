@@ -80,14 +80,22 @@ class MatchResultResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
+            // ⚠ 500 OOM KÖK NEDEN (2026-11-29): varsayılan sayfalama 'all' seçeneği içeriyordu; admin
+            // bir kez 'all' seçince (session'da kalıcı) Filament 32.000+ satırı TEK sayfada render edip
+            // PHP 512MB'ı patlatıyordu (sorgu 52MB ama Livewire render 10×). 'all' KALDIRILDI -> en çok 50.
+            ->paginationPageOptions([10, 25, 50])
             // PERFORMANS (admin "çok yavaş buluyor"): canlı-arama her tuşta Livewire turu + sorgu +
             // render yapıyordu (DB ~100ms hızlı; asıl gecikme tur-gidiş-geliş). searchOnBlur: arama
             // yazmayı bitirince (odak kaybı / Enter) TEK sefer çalışır -> kod yapıştırıp bulmak hızlanır,
             // gereksiz istekler gider.
             ->searchOnBlur()
             ->modifyQueryUsing(function (Builder $query) {
-                // N+1 onle: her satir icin oyuncu + oda (bahis) tek sorguda gelsin.
-                $query->with(['user', 'room']);
+                // N+1 onle: oyuncu + oda (yalniz bahis icin) tek sorguda.
+                // ⚠ room YALNIZ 'code,stake' (500 OOM kök azaltma 2026-11-29): rooms tablosu DEVASA JSON/
+                // longText kolonlar taşır (state/server_state/dice_rolls/live + p1_avatar/p2_avatar base64).
+                // Eskiden tüm oda satırı çekilip Livewire tüm bu blob'ları serileştiriyordu -> bellek şişiyordu.
+                // 'stake' kolonu (satır ~187 $r->room?->stake yedeği) için yalnız code(owner key)+stake yeter.
+                $query->with(['user', 'room:code,stake']);
                 // PERFORMANS: listede GOSTERILMEYEN dev blob kolonlarini (log ~80KB, gnubg_review
                 // ~400KB ort / 3MB maks) SECME -> eskiden SELECT * sayfa basi ~5MB cekip hidrate
                 // ediyordu (sayfa "cok cok yavas"). Yalniz kolonlarda/eylemlerde kullanilan alanlar +
