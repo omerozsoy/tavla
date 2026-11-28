@@ -28991,6 +28991,25 @@ body.has-bottom-nav .register-overlay.page > *:not(.register-overlay):not(.dm-zo
   font-weight: 400;
   color: var(--muted);
 }
+/* Adın altı: Rating (yıldız) + rütbe rozeti yan yana. */
+.prof-ov-rankline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+.prof-ov-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+.prof-ov-rating svg {
+  color: var(--accent);
+}
 .prof-ov-dot {
   width: 3px;
   height: 3px;

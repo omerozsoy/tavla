@@ -8,6 +8,7 @@ import Achievements from './Achievements'
 import AvatarFrame from './AvatarFrame'
 import PremiumCrown from './PremiumCrown'
 import RoleBadge from './RoleBadge'
+import { DivisionChip } from './Badges'
 import { Coins } from './Coins'
 import './profileShopLink.css'
 import { CountryFlag } from './Flag'
@@ -172,6 +173,14 @@ export default function ProfileOverview({
                 <RoleBadge userId={user.id} size={20} style={{ marginRight: 5 }} />
                 {fullName}
                 {premium && <PremiumCrown style={{ marginLeft: 8, verticalAlign: 'middle' }} />}
+              </div>
+              {/* Adın hemen altında: Rating (yıldız) + rütbe rozeti (rank_key otoriter, yoksa rating'e düşer). */}
+              <div className="prof-ov-rankline">
+                <span className="prof-ov-rating">
+                  <Icon name="star" size={15} />
+                  {Math.round(user.rating ?? 1500).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US')}
+                </span>
+                <DivisionChip rating={user.rating ?? 1500} rankKey={user.rank_key} size="sm" />
               </div>
               <div className="prof-ov-meta">
                 {cc && <CountryFlag code={cc} size={26} />}
