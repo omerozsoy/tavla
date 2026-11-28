@@ -18,7 +18,6 @@ import PullToRefresh from './ui/PullToRefresh.tsx'
 import UpdateBanner from './ui/UpdateBanner.tsx'
 import InstallPrompt from './ui/InstallPrompt.tsx'
 import OfflineBanner from './ui/LoadError.tsx'
-import { initGoogleTag } from './analytics.ts'
 import { applyCachedRankThresholds, initRankThresholds } from './rankConfig.ts'
 import { installAutoUpdate } from './autoUpdate.ts'
 import { installScrollRestore } from './scrollRestore.ts'
@@ -106,10 +105,8 @@ createRoot(document.getElementById('root')!, {
 // ile "yeni sürüm var, güncelleyin" de. Reload yalnız kullanıcı "Güncelle"ye basınca olur.
 installAutoUpdate()
 
-
-// Google Etiketi (gtag.js): admin panelden yönetilen ID ile dinamik yükle (aktifse). Ana sayfa
-// statik servis edildiğinden server-side enjeksiyon home'a ulaşmaz -> client-side tek kaynak.
-void initGoogleTag()
+// Not: Google Ads etiketi (AW-18472158080) artik index.html <head>'de SABIT (cerez-onayindan
+// bagimsiz, Google Ads algilayabilsin). Eski panel-dinamik initGoogleTag() kaldirildi (cift-yukleme).
 
 // Rutbe esiklerini sunucudan tazele (degisirse acik ekranlar yeniden render olur).
 void initRankThresholds()

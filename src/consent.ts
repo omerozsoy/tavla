@@ -146,8 +146,9 @@ export function applyConsent(rec: ConsentRecord, cfg: ConsentConfig | null): voi
 // (izin geri çekme) script'i tam temizlemek için sayfayı yeniler; aksi halde uygular.
 export function applyConsentOrReload(rec: ConsentRecord, cfg: ConsentConfig | null): void {
   const revoked =
-    // gtag: panel Google etiketi (analytics.ts) yüklendiyse onay geri çekilince de temizlenmeli.
-    (!rec.analytics && (injected.has('ga') || injected.has('gtm') || typeof (window as unknown as { gtag?: unknown }).gtag === 'function')) ||
+    // Not: Ads etiketi (AW-...) artık index.html'de SABİT (onaydan bağımsız) -> window.gtag her zaman
+    // tanımlı; onu revoke sinyali sayma. Yalnız consent-enjekte GA4/GTM/Meta geri çekilince temizle.
+    (!rec.analytics && (injected.has('ga') || injected.has('gtm'))) ||
     (!rec.marketing && injected.has('meta'))
   if (revoked) {
     window.location.reload()
