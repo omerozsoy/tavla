@@ -9,6 +9,7 @@ use App\Services\CareerPrService;
 use App\Support\RankDivisions;
 use App\Support\RankService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /** RankService: efektif rütbe (rating+PR+EP) enforcement'ı + toggle + provisional. */
@@ -141,5 +142,23 @@ class RankServiceTest extends TestCase
         Setting::put('rank_system_active', '0');
         RankService::refresh($u);
         $this->assertNull($u->fresh()->rank_key);
+    }
+
+    // REGRESYON (2026-11-29 ÜRETİM 500): /api/me, rank_key BAYATken RankService::refresh $u->save()
+    // çağırıp me()'nin modele set ettiği sanal tournaments_won'u (users'ta KOLON YOK) persist etmeye
+    // çalışıyordu -> 1054 QueryException. refresh artık yalnız rank kolonlarını hedefli update eder.
+    public function test_me_endpoint_refreshes_rank_without_persisting_virtual_attrs(): void
+    {
+        Setting::put('rank_system_active', '1');
+        $u = $this->user(2240);
+        for ($i = 0; $i < 60; $i++) {
+            $this->mr($u, 5.2, 9); // efektif rütbe div.m2 (bayat null'dan farklı -> refresh save yolu)
+        }
+        $this->assertNull($u->fresh()->rank_key); // başta bayat
+
+        Sanctum::actingAs($u);
+        $this->getJson('/api/me')->assertOk(); // ESKİDEN 500 (tournaments_won kolonu yok)
+
+        $this->assertSame('div.m2', $u->fresh()->rank_key); // rank_key yine de yazıldı
     }
 }

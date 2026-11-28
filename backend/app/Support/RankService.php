@@ -99,7 +99,14 @@ class RankService
             ? self::effectiveKeyFrom((int) ($u->rating ?? 1500), $pr, $ep, RankDivisions::thresholds(), RankDivisions::prThresholds(), RankDivisions::epThresholds())
             : null;
         if ($u->rank_key !== $key || (float) $u->rank_window_pr !== (float) $pr || (int) $u->rank_ep !== $ep) {
-            $u->forceFill(['rank_key' => $key, 'rank_window_pr' => $pr, 'rank_ep' => $ep])->save();
+            $cols = ['rank_key' => $key, 'rank_window_pr' => $pr, 'rank_ep' => $ep];
+            // YALNIZ rank kolonlarını yaz (query-builder). $u->save() olsaydı ÇAĞIRANIN modele set ettiği
+            // GÖSTERİM-override'larını da persist ederdi: AuthController::me() $user->tournaments_won
+            // (users'ta KOLON YOK -> 1054 QueryException/500) + games_played/wins/losses override'ları
+            // ("DB kolonları DEĞİŞMEZ, yalnız yanıt override" sözleşmesini de bozardı). Hedefli update
+            // yabancı dirty attribute'ları persist ETMEZ; forceFill yalnız yanıtta güncel göstermek için.
+            User::whereKey($u->getKey())->update($cols);
+            $u->forceFill($cols);
         }
     }
 
