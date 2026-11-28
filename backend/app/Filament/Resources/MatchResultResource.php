@@ -4,7 +4,10 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\MatchResultResource\Pages;
 use App\Models\MatchResult;
+use App\Models\User;
+use App\Services\CareerPrService;
 use Filament\Forms\Components\DatePicker;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -260,6 +263,35 @@ class MatchResultResource extends Resource
                             $full->matFilename(),
                             ['Content-Type' => 'text/plain; charset=utf-8'],
                         );
+                    }),
+                // Maçı sil + etkilenen oyuncuların kariyer PR'ını yeniden hesapla (yönetici talebi).
+                // Online maç iki satırdır (room_code eşli) -> İKİSİNİ de sil ki tek tarafta "hayalet"
+                // maç kalmasın; sonra her iki oyuncuyu da recalc et. pvb/kodsuz maçta tek satır.
+                // KAPSAM: yalnız PR/rütbe yeniden hesaplanır — rating ve jetonlar DEĞİŞMEZ.
+                Tables\Actions\Action::make('deleteMatch')
+                    ->label('Sil')
+                    ->icon('heroicon-o-trash')
+                    ->color('danger')
+                    ->requiresConfirmation()
+                    ->modalHeading('Maçı sil')
+                    ->modalDescription('Bu maç (her iki oyuncunun kaydı) silinecek ve etkilenen oyuncuların kariyer PR\'ı kalan maçlara göre yeniden hesaplanacak. Rating ve jetonlar DEĞİŞMEZ.')
+                    ->action(function (MatchResult $record) {
+                        $rows = $record->room_code
+                            ? MatchResult::where('room_code', $record->room_code)->get()
+                            : collect([$record]);
+                        $userIds = $rows->pluck('user_id')->filter()->unique()->values();
+                        MatchResult::whereIn('id', $rows->pluck('id'))->delete();
+                        $svc = app(CareerPrService::class);
+                        foreach ($userIds as $uid) {
+                            if ($u = User::find($uid)) {
+                                $svc->recalc($u); // career_pr + rank_key (RankService::refresh) tazelenir
+                            }
+                        }
+                        Notification::make()
+                            ->title('Maç silindi — PR yeniden hesaplandı')
+                            ->body($userIds->count().' oyuncunun kariyer PR\'ı güncellendi.')
+                            ->success()
+                            ->send();
                     }),
             ]);
     }
