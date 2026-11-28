@@ -833,8 +833,8 @@ export function SeekersPanel({
                             Bilgi amaçlı rozet: bu maç rating'i etkiler. */}
                         <span className="seek-chip seek-chip-rated">{t('seekers.rated')}</span>
                         {hasRange && rangeLabel && (
-                          <span className="seek-chip seek-chip-level" title={t('level.range')}>
-                            {rangeLabel}
+                          <span className="seek-chip seek-chip-level" title={t('seekers.seeksRange')}>
+                            {t('seekers.seeksRange')}: {rangeLabel}
                           </span>
                         )}
                       </span>

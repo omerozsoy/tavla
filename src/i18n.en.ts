@@ -557,6 +557,7 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'online.duel': 'Invite to duel',
   'seekers.title': 'Looking for a Game',
   'seekers.rated': 'Rated',
+  'seekers.seeksRange': 'Seeking rating range',
   'invite.title': 'Invite a Friend',
   'invite.sub': 'Invite a friend — when they finish their first rated online match, you BOTH get {n} coins.',
   'invite.placeholder': "Friend's email",

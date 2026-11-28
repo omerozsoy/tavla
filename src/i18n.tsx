@@ -576,6 +576,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'online.duel': 'Düelloya davet et',
   'seekers.title': 'Oyun Arayanlar',
   'seekers.rated': 'Puanlı',
+  'seekers.seeksRange': 'Aradığı puan aralığı',
   'invite.title': 'Arkadaşını Davet Et',
   'invite.sub': 'Davet et, arkadaşın ilk puanlı online maçını yapınca İKİNİZ de {n} coin kazanın.',
   'invite.placeholder': 'Arkadaşının e-postası',
