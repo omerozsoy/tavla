@@ -59,11 +59,12 @@ interface Props {
   tab: InfoTab
   onTab: (t: InfoTab) => void
   currentRating?: number
+  currentRankKey?: string | null
   loggedIn?: boolean
   fair: { commitment: string; clientSeed: string; serverSeed?: string; rolls: number }
 }
 
-export default function Info({ onClose, tab, currentRating, loggedIn = false }: Props) {
+export default function Info({ onClose, tab, currentRating, currentRankKey, loggedIn = false }: Props) {
   const { t } = useT()
   const [pages, setPages] = useState<Record<string, InfoPage>>({})
   useEscape(onClose)
@@ -113,7 +114,7 @@ export default function Info({ onClose, tab, currentRating, loggedIn = false }: 
 
         {tab === 'ranks' && (
           <div className="info-tab-pane">
-            <RankProgression currentRating={currentRating} />
+            <RankProgression currentRating={currentRating} currentRankKey={currentRankKey} />
           </div>
         )}
 

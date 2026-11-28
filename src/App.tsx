@@ -11393,6 +11393,7 @@ export default function App() {
             tab={infoTab}
             onTab={setInfoTab}
             currentRating={user?.rating ?? undefined}
+            currentRankKey={user?.rank_key ?? null}
             loggedIn={!!user}
             fair={{
               commitment: fairRef.current.commitment,
@@ -11404,7 +11405,7 @@ export default function App() {
         </Suspense>
       )}
       {ranksOpen && (
-        <RankInfo currentRating={user?.rating ?? undefined} onClose={() => setRanksOpen(false)} />
+        <RankInfo currentRating={user?.rating ?? undefined} currentRankKey={user?.rank_key ?? null} onClose={() => setRanksOpen(false)} />
       )}
       {/* Hukuki sayfalar (KVKK/gizlilik/cerez/kullanim/uyelik) — NORMAL sayfa (page-host) */}
       {legalSlug && <LegalView slug={legalSlug} onClose={() => setLegalSlug(null)} />}

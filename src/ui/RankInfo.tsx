@@ -13,10 +13,11 @@ import { RankProgression } from './RankProgression'
 
 interface Props {
   currentRating?: number
+  currentRankKey?: string | null
   onClose: () => void
 }
 
-export default function RankInfo({ currentRating, onClose }: Props) {
+export default function RankInfo({ currentRating, currentRankKey, onClose }: Props) {
   const { t } = useT()
   useEscape(onClose)
   // PR/EP + "Senin Durumun" kartını RankProgression kendi çeker (giriş yapılmışsa) -> burada prop yok.
@@ -32,7 +33,7 @@ export default function RankInfo({ currentRating, onClose }: Props) {
         >
           <Icon name="x" size={16} />
         </Button>
-        <RankProgression currentRating={currentRating} />
+        <RankProgression currentRating={currentRating} currentRankKey={currentRankKey} />
       </div>
     </div>
   )

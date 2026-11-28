@@ -15,7 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { useT } from '../i18n'
 import { myStats } from '../api'
 import { Icon } from './Icon'
-import { RANKS, RANK_GROUPS, rankOf, nextRank, rankIndex, type RankTier } from '../ranks'
+import { RANKS, RANK_GROUPS, rankOf, rankByDivKey, nextRank, rankIndex, type RankTier } from '../ranks'
 import './RankProgression.css'
 
 export interface RankProgressionProps {
@@ -25,6 +25,9 @@ export interface RankProgressionProps {
   currentPr?: number | null
   /** Giriş yapan kullanıcının toplam EP'si (tecrübe). */
   currentEp?: number
+  /** Giriş yapan kullanıcının OTORİTER efektif rütbesi (div.*; isim-altı rozetle AYNI kaynak).
+   *  PR/EP yüklenene kadar "mevcut rütbe" bundan gösterilir -> puan-only rankOf'a düşüp şişmez. */
+  currentRankKey?: string | null
   /** Daha sıkı, küçük varyant (dar alanlar / yan panel). */
   compact?: boolean
   className?: string
@@ -78,6 +81,7 @@ export function RankProgression({
   currentRating,
   currentPr,
   currentEp,
+  currentRankKey,
   compact = false,
   className,
 }: RankProgressionProps) {
@@ -91,13 +95,13 @@ export function RankProgression({
   // PR/EP prop olarak verilmediyse (ör. Bilgi sayfası ranks sekmesi) ve kullanıcı giriş
   // yapmışsa (currentRating var) /me'den kendi pencere-PR + EP'sini çek -> "Senin Durumun"
   // kartı HER açılış yolunda (Info + RankInfo) görünsün.
-  const [fetched, setFetched] = useState<{ pr: number | null; ep: number } | null>(null)
+  const [fetched, setFetched] = useState<{ pr: number | null; ep: number; rankKey: string | null } | null>(null)
   useEffect(() => {
     if (currentRating === undefined) return
     if (currentPr !== undefined || currentEp !== undefined) return // prop geçildi -> fetch yok
     let on = true
     myStats()
-      .then((s) => on && setFetched({ pr: s.rankWindowPr ?? null, ep: s.rankEp ?? 0 }))
+      .then((s) => on && setFetched({ pr: s.rankWindowPr ?? null, ep: s.rankEp ?? 0, rankKey: s.user?.rank_key ?? null }))
       .catch(() => {})
     return () => {
       on = false
@@ -113,10 +117,16 @@ export function RankProgression({
   const eligIdx = hasStatus ? eligibleRankIndex(currentRating as number, prVal, epVal) : -1
   const eligible = eligIdx >= 0 ? RANKS[eligIdx] : undefined // -2 = geçici (PR verisi yok)
 
-  // "Mevcut rütbe" = EFEKTİF rütbe (rating+PR+EP) — site geneli rozetle/Senin Durumun ile AYNI.
-  // Böylece özet + dikey merdiven işareti, yalnız-puana bakan rankOf ile çelişmez. Veri henüz
-  // yoksa (fetch bekliyor / PR verisi yok -> eligible undefined) geçici olarak puan rütbesine düşer.
-  const current = eligible ?? (hasCurrent ? rankOf(currentRating as number) : undefined)
+  // "Mevcut rütbe" = EFEKTİF rütbe (rating+PR+EP) — site geneli rozetle AYNI. PR/EP verisi henüz
+  // yoksa (fetch bekliyor/başarısız -> eligible undefined) OTORİTER rank_key'e düş (rozetle aynı
+  // kaynak); o da yoksa (çıkış yapmış ziyaretçi) ancak SON ÇARE puan-only rankOf. Eskiden doğrudan
+  // rankOf'a düşüyordu -> 1801 puanlı ama PR/EP'si yetmeyen oyuncuya "Master" gösterip rozetteki
+  // gerçek rütbeyle (Intermediate) çelişiyordu (CanerÇELİK raporu).
+  const authKey = currentRankKey ?? fetched?.rankKey ?? null
+  const current =
+    eligible ??
+    (authKey ? rankByDivKey(authKey) : undefined) ??
+    (hasCurrent ? rankOf(currentRating as number) : undefined)
   const currentIdx = current ? rankIndex(current) : -1
   const next = current ? nextRank(current) : undefined
 

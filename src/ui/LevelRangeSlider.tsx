@@ -112,11 +112,16 @@ export function LevelRangeSlider({
   const lossHi = Math.max(lossX, lossY)
   const span = (a: number, b: number, sign: string) => (a === b ? `${sign}${a}` : `${sign}${a} … ${sign}${b}`)
 
-  // Seçilen banda düşen çevrimiçi (maçta olmayan) oyuncu sayısı; "Tüm seviyeler"de tüm havuz.
+  // Seçilen banda düşen + OYUN KABUL EDEN (maçta değil, meşgul değil = available/ready) oyuncu sayısı;
+  // "Tüm seviyeler"de tüm havuz. (online listede offline/ghost zaten yok; busy'yi de eleriz.)
   const effMin = all ? 0 : range.min
   const effMax = all ? Infinity : range.max != null ? range.max : Infinity
   const matchCount =
-    online == null ? null : online.filter((p) => !p.in_game && p.rating >= effMin && p.rating <= effMax).length
+    online == null
+      ? null
+      : online.filter(
+          (p) => !p.in_game && p.status !== 'busy' && p.rating >= effMin && p.rating <= effMax,
+        ).length
 
   return (
     <div className={'lvl' + (all ? ' lvl-all' : '')}>
