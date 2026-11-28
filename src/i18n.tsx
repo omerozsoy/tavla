@@ -2578,7 +2578,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'level.win': 'Kazanırsan',
   'level.loss': 'Kaybedersen',
   'level.waitHint': 'Az seviye seçersen sana uygun rakip sayısı azalır ve bekleme süren uzayabilir.',
-  'level.online': 'Bu aralıkta çevrimiçi oyuncu',
+  'level.online': 'Bu aralıkta oyun kabul eden oyuncu',
   'level.seekMsg': '{name}, {min} ile {max} puan arasındaki oyuncularla oynamak istiyor.',
   'level.seekMsgOpen': '{name}, {min} puan ve üzeri oyuncularla oynamak istiyor.',
   'level.outOfRange': 'Senin puanın bu aralığın dışında',

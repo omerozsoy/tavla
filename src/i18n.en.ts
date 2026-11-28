@@ -2515,7 +2515,7 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'level.win': 'If you win',
   'level.loss': 'If you lose',
   'level.waitHint': 'Choosing fewer levels narrows your opponent pool and may increase your wait time.',
-  'level.online': 'Online players in this range',
+  'level.online': 'Players accepting games in this range',
   'level.seekMsg': '{name} wants to play opponents rated between {min} and {max}.',
   'level.seekMsgOpen': '{name} wants to play opponents rated {min} and above.',
   'level.outOfRange': 'Your rating is outside this range',
