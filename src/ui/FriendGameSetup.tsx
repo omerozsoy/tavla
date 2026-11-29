@@ -240,10 +240,10 @@ export default function FriendGameSetup({ onCreate, onJoin, onCancel, board, onC
               <input
                 className="friend-join-input"
                 value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s/g, ''))}
+                onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder={t('mp.enterCode')}
-                maxLength={5}
-                autoCapitalize="characters"
+                inputMode="numeric"
+                maxLength={6}
                 onKeyDown={(e) => e.key === 'Enter' && code.trim() && onJoin(code.trim())}
               />
               <Button variant="outline" disabled={!code.trim()} onClick={() => onJoin(code.trim())}>
