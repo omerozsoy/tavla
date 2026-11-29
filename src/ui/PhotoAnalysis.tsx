@@ -135,6 +135,7 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
   const [camFailed, setCamFailed] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState('')
+  const [zoom, setZoom] = useState(false) // yüklenen fotoğrafa tıklayınca lightbox'ta büyüt
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<PhotoAnalysisResult | null>(null)
   const [reported, setReported] = useState(false) // bu sonuc icin "hatali tarama" bildirildi mi
@@ -174,6 +175,14 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
   // Drop alani / onizleme tiklamasi: APP'te kamera acar, WEB'de dosya secici (kullanici direktifi:
   // web'de kamera yok). Galeri/dosya butonu her iki ortamda da ayrica durur.
   const pickArea = () => (IS_NATIVE_APP ? openCamera() : fileRef.current?.click())
+
+  // Lightbox (zoom) Esc ile kapansın.
+  useEffect(() => {
+    if (!zoom) return
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && setZoom(false)
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [zoom])
 
   // Surukle-birak YALNIZ masaustu web'de (kullanici direktifi): telefonda/app'te dosya suruklenemez
   // -> MOBILE_UI (app VEYA mobil ekran <=1024px) kapsaminda kapali. Sadece gorsel dosya kabul.
@@ -417,7 +426,14 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
         />
         {preview ? (
           // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-          <img src={preview} className="photo-preview" alt="" onClick={pickArea} {...dropHandlers} />
+          <img
+            src={preview}
+            className="photo-preview"
+            alt=""
+            onClick={() => setZoom(true)}
+            style={{ cursor: 'zoom-in' }}
+            {...dropHandlers}
+          />
         ) : (
           <button
             className={`photo-drop${dragOver ? ' drag' : ''}`}
@@ -429,6 +445,22 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
             <div className="photo-drop-title">{IS_NATIVE_APP ? t('photo.pick') : t('photo.gallery')}</div>
             <div className="photo-drop-hint">{MOBILE_UI ? t('photo.pickHint') : t('photo.dropHint')}</div>
           </button>
+        )}
+        {/* Yüklenen fotoğraf lightbox'ta büyütme: tıkla -> tam ekran, dışına/çarpıya tıkla veya Esc kapatır.
+            Mevcut .lightbox CSS'i (ContentView) yeniden kullanılır -> tutarlı görünüm, ek bağımlılık yok. */}
+        {zoom && preview && (
+          <div className="lightbox" onClick={() => setZoom(false)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lightbox-close"
+              onClick={() => setZoom(false)}
+              aria-label={t('common.close')}
+            >
+              <Icon name="x" size={22} />
+            </Button>
+            <img className="lightbox-img" src={preview} alt="" onClick={(e) => e.stopPropagation()} />
+          </div>
         )}
 
         <div className="photo-pick-row">
