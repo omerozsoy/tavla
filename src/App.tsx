@@ -13294,6 +13294,10 @@ export default function App() {
           winnerRatingDelta={ratingPair ? (prHumanColor === mWinner ? ratingPair.selfDelta : ratingPair.oppDelta) : null}
           loserRatingFinal={ratingPair ? (prHumanColor === mWinner ? ratingPair.oppAfter : ratingPair.selfAfter) : null}
           loserRatingDelta={ratingPair ? (prHumanColor === mWinner ? ratingPair.oppDelta : ratingPair.selfDelta) : null}
+          // OTORİTER rütbe etiketi: KENDİ oyuncunun rank_key'i (3-kriter) kendi tarafına. Rakibin
+          // rank_key'i istemcide yok -> null (divisionOf(rating) fallback'inde kalır).
+          winnerRankKey={prHumanColor === mWinner ? (user?.rank_key ?? null) : null}
+          loserRankKey={prHumanColor === mWinner ? null : (user?.rank_key ?? null)}
           // BOT ODASI: rövanş consensus'ü (mine/theirs 'yes') İNSAN-İNSAN içindir; bot hiç 'yes'
           // demez -> "Rakip bekleniyor…" sonsuza dek takılır. Bot maçında null geçip basit "Rövanş"
           // butonunu göster (idle) -> onRematch anında yeni bot odası açar (bot her zaman kabul).

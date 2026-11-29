@@ -4,6 +4,7 @@ import {
   MAIN_DIVISIONS,
   applyPrThresholds,
   applyRankThresholds,
+  divisionByKey,
   divisionOf,
   divisionOfPR,
   prThresholds,
@@ -25,6 +26,16 @@ describe('rutbe esigi hidrasyonu', () => {
     const before = rankThresholds()
     expect(applyRankThresholds({ 'div.i2': 9999 })).toBe(false) // i1'i gecer
     expect(rankThresholds()).toEqual(before)
+  })
+
+  // Otoriter rank_key (3-kriter) puan-only divisionOf'u EZER: yuksek-puan/dusuk-PR oyuncu
+  // sonuc ekraninda sismeyecek (pcKOpat: site I2 ama divisionOf(2000)=M3 idi).
+  it('divisionByKey otoriter rank_key -> Division, puan-only divisionOf"u ezer', () => {
+    expect(divisionByKey('div.i2')!.key).toBe('div.i2')
+    expect(divisionByKey('yok.boyle.key')).toBeUndefined()
+    // 2000 puan divisionOf ile Master; rank_key I2 ise etiket I2 kalmali (fallback DEGIL).
+    expect(divisionOf(2000).key).toBe('div.m3')
+    expect(divisionByKey('div.i2')!.key).not.toBe(divisionOf(2000).key)
   })
 
   it('MAIN_DIVISIONS aile taban kademesini izler', () => {

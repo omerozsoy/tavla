@@ -174,6 +174,13 @@ export function divisionOf(rating: number): Division {
   return d
 }
 
+// Otoriter rank_key (div.*) -> Division. rank_key = 3-kriter sonucu (rating+PR+EP; PR/EP yalniz
+// DUSURUR). Puan-only divisionOf yuksek-puan/dusuk-PR oyuncuyu sisirir -> rozet/site rank_key
+// kullanir; bu kopru onu Division renk/etiketine cevirir. Bilinmeyen anahtar -> undefined.
+export function divisionByKey(key: string): Division | undefined {
+  return DIVISIONS.find((d) => d.key === key)
+}
+
 // Ana rutbeler (alt-tier'lar S1/S2, I1/I2 vb. katlanmis) - Lig sekmesi bunlari kullanir.
 export const MAIN_DIVISIONS: Division[] = [
   { min: 0, prMax: Infinity, epMin: 0, key: 'div.rookie', icon: 'medal', color: '#8a8377' },

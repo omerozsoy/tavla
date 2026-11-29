@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { Icon } from './Icon'
 import { Button } from '@/components/ui/button'
-import { divisionOf } from '../badges'
+import { divisionOf, divisionByKey } from '../badges'
 
 type Side = 'white' | 'black'
 
@@ -93,6 +93,12 @@ interface Props {
   classic?: boolean
   // Küp hiç olmayan maç (1 puanlık, para değil): Küp PR satırı gizlenir ("—" bile yazılmaz).
   noCube?: boolean
+  // OTORİTER rütbe anahtarı (div.*, 3-kriter: rating+PR+EP). Verilirse rating'in ALTINDAKİ rütbe
+  // etiketi puan-only divisionOf yerine BUNU kullanır (site/rozet ile tutarlı). null/yok -> eski
+  // divisionOf(rating) fallback. (Şu an yalnız KENDİ oyuncunun rank_key'i elde; rakip/izleyici
+  // tarafı veri olmadığından fallback'te kalır.)
+  winnerRankKey?: string | null
+  loserRankKey?: string | null
 }
 
 function Avatar({ url, color }: { url?: string | null; color: Side }) {
@@ -157,6 +163,8 @@ export default function MatchResult({
   loserRating,
   classic = false,
   noCube = false,
+  winnerRankKey,
+  loserRankKey,
 }: Props) {
   const { t } = useT()
   const [codeCopied, setCodeCopied] = useState(false)
@@ -302,7 +310,10 @@ export default function MatchResult({
   const ratingRankEl = (winnerSide: boolean) => {
     const r = ratingFinal(winnerSide)
     if (r == null) return null
-    const d = divisionOf(r)
+    // OTORİTER rank_key öncelikli (3-kriter: PR/EP dahil); yoksa puan-only divisionOf fallback.
+    // Puan-only rütbe yüksek-puan/düşük-PR oyuncuyu şişiriyordu (site I2 ama ekran M3 — pcKOpat).
+    const rk = winnerSide ? winnerRankKey : loserRankKey
+    const d = (rk ? divisionByKey(rk) : undefined) ?? divisionOf(r)
     return <span className="mr-rank-sub" style={{ color: d.color }}>{t(d.key)}</span>
   }
   // Tavlai Luck V1: gnubg NATIVE MWC-luck (%) — İKİSİ de hazırsa gösterilir (BAĞIMSIZ per-oyuncu,
