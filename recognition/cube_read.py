@@ -110,3 +110,28 @@ def read_value(crop_rgb, class_hint=None):
     detail = {"value": best, "ocr_raw": vmeta[best][2], "class_hint": class_hint,
               "all": {v: round(vscore[v], 2) for v in sorted(vscore)}}
     return best, round(conf, 2), detail
+
+
+def read_die(crop_rgb):
+    """ZAR yuzundeki RAKAMI (1-6) OCR ile oku — NUMERAL (rakamli) zarlar icin capraz-kontrol.
+    DieClassify_v2 PIP (noktali) zarlarla egitilmis; rakamli zar yuzunu yanlis okuyabiliyor
+    (saha 2026-11-29: numeral '2' -> '1' %84 emin). RapidOCR rakami dogru okur ('2' %81-89).
+
+    rapidocr yoksa / okuma yoksa -> (None, 0.0): cagiran DieClassify'a duser. PIP zarda OCR
+    rakam BULAMAZ (noktalar metin degil) -> (None, 0.0) -> override YOK (regresyon guvenligi).
+    YALNIZ tek-haneli 1-6 kabul (coklu-hane/0/7-9 = zar yuzu degil, gurultu). Donus: (value|None, conf)."""
+    if crop_rgb is None or getattr(crop_rgb, "size", 0) == 0:
+        return None, 0.0
+    try:
+        eng = _engine()
+    except Exception:
+        return None, 0.0
+    best_v, best_s = None, 0.0
+    for rot in (0, 90, 180, 270):
+        r = crop_rgb if rot == 0 else np.asarray(Image.fromarray(crop_rgb).rotate(rot, expand=True))
+        res, _ = eng(_prep(r))
+        for _box, txt, sc in (res or []):
+            digits = "".join(c for c in txt if c.isdigit())
+            if len(digits) == 1 and digits in "123456" and float(sc) > best_s:
+                best_s, best_v = float(sc), int(digits)
+    return best_v, round(best_s, 2)

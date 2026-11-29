@@ -265,6 +265,28 @@ def _classify(name, warp, box, pad=0.15):
     return int(out.argmax()), float(out.max())
 
 
+def _die_value(warp, box, pad=0.15):
+    """Zar yuzu degeri (1-6) | None. DieClassify_v2 (pip-egitimli) + NUMERAL zar icin OCR capraz-kontrol:
+    DieClassify rakamli zar yuzunu yanlis okuyabiliyor (saha 2026-11-29: '2'->'1' %84 emin); RapidOCR
+    net tek-haneli 1-6 rakami okursa onu kullan. PIP zarda OCR rakam bulamaz -> override yok (regresyon yok)."""
+    f, c = _classify("DieClassify_v2.tflite", warp, box)
+    if f is None or c < 0.6:
+        return None
+    val = f + 1
+    try:
+        import cube_read
+        x1, y1, x2, y2 = [int(v) for v in box]; w, h = x2 - x1, y2 - y1
+        cx1 = int(max(0, x1 - w * pad)); cy1 = int(max(0, y1 - h * pad))
+        cx2 = int(min(warp.shape[1], x2 + w * pad)); cy2 = int(min(warp.shape[0], y2 + h * pad))
+        crop = warp[cy1:cy2, cx1:cx2]
+        ov, oconf = cube_read.read_die(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+        if ov is not None and oconf >= 0.7:
+            val = ov  # numeral zar: OCR otoriter (DieClassify yaniliyor)
+    except Exception:
+        pass
+    return val
+
+
 def _recognize_warp(warp, board_conf, flip):
     checkers, dice = _detect_checkerdice(warp)
     cols = _colors([_feat(warp, b) for b in checkers])
@@ -338,9 +360,9 @@ def recognize(bgr, flip=False):
         right = left = 0
         bc = res["debug"]["barcenter"]
         for b in res["dice_boxes"]:
-            f, c = _classify("DieClassify_v2.tflite", warp, b)
-            if f is not None and c >= 0.6:
-                faces.append(f + 1)
+            val = _die_value(warp, b)  # DieClassify_v2 + numeral-zar OCR capraz-kontrol
+            if val is not None:
+                faces.append(val)
                 if (b[0] + b[2]) / 2 >= bc:
                     right += 1
                 else:
