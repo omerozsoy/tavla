@@ -1983,6 +1983,13 @@ class AuthController extends Controller
                 // -> istemci düğme yerine doğrudan "analiz yok" notunu gösterir (önce düğme çıkmaz).
                 $expr .= " OR (room_code IS NOT NULL AND EXISTS (SELECT 1 FROM match_moves mm WHERE mm.room_code = match_results.room_code AND mm.kind IN ('move','double','take','drop')))";
             }
+            // MEZAR TAŞI dışla: analiz BİTMİŞ (gnubg_pr_at set) ama PR ÜRETMEMİŞ (gnubg_pr NULL) maçta
+            // gnubg 0 analiz edilebilir karar döndürür -> hamle satırı olsa bile düğme tıklanınca "analiz
+            // yok" diyordu (çok kısa/terk). Bunları has_log=FALSE yap -> liste BAŞTAN notu gösterir, boşa
+            // tıklatmaz. Henüz analiz edilmemiş (gnubg_pr_at NULL) maç İYİMSER düğmeyi korur.
+            if (Schema::hasColumn('match_results', 'gnubg_pr_at') && Schema::hasColumn('match_results', 'gnubg_pr')) {
+                $expr = "($expr) AND NOT (gnubg_pr_at IS NOT NULL AND gnubg_pr IS NULL)";
+            }
             $query->addSelect(DB::raw("($expr) as has_log"));
         }
         $rows = $query->get();

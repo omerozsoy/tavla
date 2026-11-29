@@ -57,4 +57,33 @@ class MyMatchesFilterTest extends TestCase
         // filtresiz -> hepsi (5).
         $this->assertCount(5, $this->getJson('/api/me/matches')->assertOk()->json('matches'));
     }
+
+    // MEZAR TAŞI: analiz bitmiş ama PR üretmemiş (çok kısa/terk) maç -> has_log=FALSE (liste baştan
+    // "analiz yok" notu, boşa tıklatma). Gerçek log'lu / henüz analiz edilmemiş maç -> has_log=TRUE.
+    public function test_gravestone_match_reports_no_log(): void
+    {
+        $u = $this->user();
+        // Gerçek (uzun) client log -> analiz edilebilir.
+        MatchResult::create([
+            'user_id' => $u->id, 'won' => true, 'opponent_rating' => 1500,
+            'rating_before' => 1500, 'rating_after' => 1500, 'delta' => 0,
+            'match_length' => 3, 'match_type' => 'match', 'room_code' => 'OK1',
+            'log' => str_repeat('{"log":[{"type":"move"}]}', 5), // >40 char, gerçek
+        ]);
+        // Mezar taşı: aynı uzun log AMA analiz settled + gnubg_pr NULL -> has_log false olmalı.
+        // gnubg_pr_at fillable DEĞİL (prod'da analiz job'u forceFill/update ile yazar) -> forceFill.
+        $grv = MatchResult::create([
+            'user_id' => $u->id, 'won' => true, 'opponent_rating' => 1500,
+            'rating_before' => 1500, 'rating_after' => 1500, 'delta' => 0,
+            'match_length' => 1, 'match_type' => 'match', 'room_code' => 'GRV',
+            'log' => str_repeat('{"log":[{"type":"move"}]}', 5),
+        ]);
+        $grv->forceFill(['gnubg_pr' => null, 'gnubg_pr_at' => now()])->save();
+        Sanctum::actingAs($u);
+
+        $byRoom = collect($this->getJson('/api/me/matches')->assertOk()->json('matches'))
+            ->keyBy('room_code');
+        $this->assertTrue((bool) $byRoom['OK1']['has_log'], 'gerçek log -> analiz edilebilir');
+        $this->assertFalse((bool) $byRoom['GRV']['has_log'], 'mezar taşı -> baştan analiz yok');
+    }
 }
