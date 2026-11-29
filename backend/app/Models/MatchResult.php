@@ -143,10 +143,14 @@ class MatchResult extends Model
         }
         $myLog = is_array($mine) && is_array($mine['log'] ?? null) ? $mine['log'] : [];
         $matchLen = max(1, (int) ($this->match_length ?? 1));
-        // Money oyunu (bahisli, 1-puanlık ama CANLI küp): .mat money-session ("0 point match")
-        // kurulmalı -> gnubg küpü canlı + gammon sayar (aksi halde "1 point match" küpü ölü sanıp
-        // ÇÖP PR üretir). Bkz MatSerializer isMoney.
-        $isMoney = (int) ($this->match_length ?? 0) <= 1 && (int) ($this->stake ?? 0) > 0;
+        // Money oyunu (bahisli, CANLI küp): .mat money-session ("0 point match") kurulmalı -> gnubg
+        // küpü canlı + gammon sayar (aksi halde ölü-küp sanıp ÇÖP PR üretir). Bkz MatSerializer isMoney.
+        // coin (bahisli) = canlı-küp para oyunu: match_length NOMİNAL, çok-oyunlu kümülatif skor onu
+        // AŞABİLİR -> "N point match" kurulursa gnubg MET tablo-DIŞI skorda sentinel equity (99999)
+        // döndürür -> küp kaybı ~99998 -> PR patlar (player raporu MCX6B 2026-11-29). Bu yüzden coin
+        // DAİMA money (AuthController canlı-PR yolu da coin=money sayar — tek tanım, tutarlı).
+        $isMoney = $this->match_type === 'coin'
+            || ((int) ($this->match_length ?? 0) <= 1 && (int) ($this->stake ?? 0) > 0);
 
         $selfName = $this->user?->nickname ?: 'Oyuncu';
         $oppName = $this->opponent_name ?: 'Rakip';

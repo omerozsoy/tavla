@@ -3530,6 +3530,38 @@ export default function App() {
     }
   }, [online, room?.code, room?.bot, spectate])
 
+  // SUNUCU-OTORİTER İZLEYİCİ→OYUNCU YÜKSELTME: /izle/<kod> KENDİ aktif maçımızsa (sunucu p1/p2 +
+  // 'playing') izleyici DEĞİL oyuncu olarak gir. applyFromPath'teki 'izle' guard (satır ~2173) YALNIZ
+  // localStorage'a bakar; oyuncu "atılınca" (yerel kayıt kaybı / farklı oturum / re-login) guard düşüp
+  // kişiyi KENDİ canlı maçına izleyici yapıyordu (H6VWK: koltuk sahibi 'playing' iken "İzleyici").
+  // myActiveRooms sunucu-otoriter koltuk listesidir (yalnız playing + ben p1/p2) -> eşleşirse rejoinRoom
+  // (turnuva ref dahil, mass-forfeit fix korunur) + spectate'i kapat. Misafir/gerçek izleyici KENDİ
+  // odasını listede bulamaz -> izleyici kalır. Tazelik guard'ı maçı rakibin poll'u canlı tuttuğu sürece geçer.
+  const spectateUpgradeRef = useRef<string>('')
+  useEffect(() => {
+    if (!spectate || !user) return
+    const code = spectate.code.toUpperCase()
+    if (spectateUpgradeRef.current === code) return
+    spectateUpgradeRef.current = code
+    let cancelled = false
+    myActiveRooms()
+      .then((rooms) => {
+        if (cancelled) return
+        const mine = rooms.find((r) => r.code.toUpperCase() === code)
+        if (mine) {
+          setSpectate(null)
+          rejoinRoom(mine)
+        }
+      })
+      .catch(() => {
+        spectateUpgradeRef.current = '' // ağ hatası -> sonraki deneme (reload/yeni spectate) tekrar denesin
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spectate, user])
+
   // TURNUVA MACI HAZIR -> POPUP YOK, DOĞRUDAN maça al. ping'teki tournament_matches'ten gelen
   // yeni (görülmemiş) maça anında girilir. Zaten o maçtaysak (tournMatchRef) tekrar girmeyiz;
   // başka (turnuva dışı) maçtaysak NO-CONTEST kapatıp geçeriz. enteredNoticeRef kısa async pencerede
