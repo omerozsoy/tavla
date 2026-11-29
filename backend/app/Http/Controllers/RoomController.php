@@ -98,18 +98,10 @@ class RoomController extends Controller
         return (int) floor(max(0, $available) * $betPct / 100);
     }
 
-    // Benzersiz oda kodu (karisik olmayan karakterler)
+    // Benzersiz 6-haneli sayisal oda/mac kodu (tek kaynak: Room::newCode).
     private function generateCode(): string
     {
-        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 0/O/1/I yok
-        do {
-            $code = '';
-            for ($i = 0; $i < 5; $i++) {
-                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-            }
-        } while (Room::where('code', $code)->exists());
-
-        return $code;
+        return Room::newCode();
     }
 
     /**

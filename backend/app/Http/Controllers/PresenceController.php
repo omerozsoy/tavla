@@ -433,13 +433,7 @@ class PresenceController extends Controller
             return $this->fail('Davet ettiğiniz oyuncu aktif maçta.', 409);
         }
 
-        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        do {
-            $code = '';
-            for ($i = 0; $i < 5; $i++) {
-                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-            }
-        } while (Room::where('code', $code)->exists());
+        $code = Room::newCode();
 
         // Onceki bekleyen davetleri (ayni ikiliye) temizle
         DB::table('game_invites')

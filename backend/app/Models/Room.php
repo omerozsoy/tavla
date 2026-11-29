@@ -83,6 +83,21 @@ class Room extends Model
     ];
 
     /**
+     * Benzersiz 6-haneli sayisal oda/mac kodu. Ardisik DEGIL (tahmin edilebilir kod ->
+     * davet hijack riski). ASLA geri donusturulmez: hem rooms.code hem match_results.room_code'a
+     * karsi benzersiz (eski oda budanip kod serbest kalsa bile gecmis maci cakistirmaz).
+     */
+    public static function newCode(): string
+    {
+        do {
+            $code = (string) random_int(100000, 999999);
+        } while (static::where('code', $code)->exists()
+            || MatchResult::where('room_code', $code)->exists());
+
+        return $code;
+    }
+
+    /**
      * Kullanıcı ŞU AN OYNANAN bir % (bet_pct) bahisli maçta mı? %-maçlar escrow'suz (settle-time
      * modeli) olduğundan, bu maç sürerken coin harcaması (mağaza/turnuva) KİLİTLENİR -> kaybeden
      * bakiyesini eritip settle'ı eksik ödetemez.
