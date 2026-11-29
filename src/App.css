@@ -10582,6 +10582,10 @@ html.fs-active .account-bar {
   top: 0;
   right: 0;
   height: 100%;
+  /* ⚠ Android YATAY scroll bug (2026-11-29): height:100% mobil landscape'te GÖRÜNÜR viewport'tan uzun
+     çözülüp (layout viewport / dinamik toolbar) menü ekran altına taşıyor, içerik 100%'e sığdığından
+     overflow olmuyor -> "aşağı kaydırılamıyor". 100dvh = gerçek görünür yükseklik -> içerik taşar, kayar. */
+  height: 100dvh;
   width: min(340px, 88vw);
   z-index: 130;
   background: linear-gradient(180deg, rgba(20, 24, 40, 0.97), rgba(12, 15, 26, 0.98));
@@ -10602,6 +10606,8 @@ html.fs-active .account-bar {
   padding: calc(16px + env(safe-area-inset-top)) calc(15px + env(safe-area-inset-right))
     calc(16px + env(safe-area-inset-bottom)) 15px;
   overflow-y: auto;
+  touch-action: pan-y; /* dokunmayla dikey kaydırma kesin serbest (board drag ataları engellemesin) */
+  overscroll-behavior: contain; /* menü dibine gelince arkadaki sahne kaymasın */
 }
 .game-menu.open {
   transform: translateX(0);
