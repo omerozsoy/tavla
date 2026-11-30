@@ -2412,6 +2412,8 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'rep.scopeMine': 'My mistakes',
   'rep.scopeAll': 'Both sides',
   'rep.scopeOpp': 'Opponent',
+  'rep.scopeCap': 'Who',
+  'rep.kindCap': 'Type',
   'rep.winChance': 'Win',
   'rep.marsLoss': 'Gammon loss',
   'rep.selectMove': 'Select a move',

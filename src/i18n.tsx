@@ -2479,6 +2479,8 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'rep.scopeMine': 'Benim hatalarım',
   'rep.scopeAll': 'Tümü',
   'rep.scopeOpp': 'Rakip',
+  'rep.scopeCap': 'Kim',
+  'rep.kindCap': 'Tür',
   'rep.winChance': 'Kazanma',
   'rep.marsLoss': 'Mars kaybı',
   'rep.selectMove': 'Bir hamle seç',

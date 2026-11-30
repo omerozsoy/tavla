@@ -548,71 +548,45 @@ export default function MatchReport({
             <div className="analysis-layout">
               {/* Sol: hamle listesi */}
               <div className="analysis-list">
-                {humanColor && (
-                  <div className="rep-filter">
+                {/* Sadeleştirilmiş filtre barı: tek görünür toggle (Sıra) + Perspektif/Tür açılır menü.
+                    Native <select> = mobil + erişilebilirlik bedava, popover kütüphanesi yok. */}
+                <div className="rep-filter rep-filter--bar">
+                  {/* Sıra: "En Kötüler" (varsayılan seçili) SOLDA, "Sıraya Göre" SAĞDA (kullanıcı isteği). */}
+                  <div className="rep-seg">
                     <Button
-                      variant={scope === 'mine' ? 'secondary' : 'ghost'}
-                      aria-pressed={scope === 'mine'}
-                      onClick={() => setScope('mine')}
+                      variant={worstFirst ? 'secondary' : 'ghost'}
+                      aria-pressed={worstFirst}
+                      onClick={() => setWorstFirst(true)}
                     >
-                      {t('rep.scopeMine')}
+                      {t('rep.byWorst', { n: mistakes.length })}
                     </Button>
                     <Button
-                      variant={scope === 'opp' ? 'secondary' : 'ghost'}
-                      aria-pressed={scope === 'opp'}
-                      onClick={() => setScope('opp')}
+                      variant={worstFirst ? 'ghost' : 'secondary'}
+                      aria-pressed={!worstFirst}
+                      onClick={() => setWorstFirst(false)}
                     >
-                      {t('rep.scopeOpp')}
-                    </Button>
-                    <Button
-                      variant={scope === 'all' ? 'secondary' : 'ghost'}
-                      aria-pressed={scope === 'all'}
-                      onClick={() => setScope('all')}
-                    >
-                      {t('rep.scopeAll')}
+                      {t('rep.byOrder')}
                     </Button>
                   </div>
-                )}
-                <div className="rep-filter">
-                  {/* Sıra: "En Kötüler" (varsayılan seçili) SOLDA, "Sıraya Göre" SAĞDA (kullanıcı isteği). */}
-                  <Button
-                    variant={worstFirst ? 'secondary' : 'ghost'}
-                    aria-pressed={worstFirst}
-                    onClick={() => setWorstFirst(true)}
-                  >
-                    {t('rep.byWorst', { n: mistakes.length })}
-                  </Button>
-                  <Button
-                    variant={worstFirst ? 'ghost' : 'secondary'}
-                    aria-pressed={!worstFirst}
-                    onClick={() => setWorstFirst(false)}
-                  >
-                    {t('rep.byOrder')}
-                  </Button>
-                </div>
-                {/* Hata türü: pul (tas) hamleleri ile küp kararlarını ayır (kullanıcı isteği). */}
-                <div className="rep-filter">
-                  <Button
-                    variant={kind === 'all' ? 'secondary' : 'ghost'}
-                    aria-pressed={kind === 'all'}
-                    onClick={() => setKind('all')}
-                  >
-                    {t('rep.kindAll')}
-                  </Button>
-                  <Button
-                    variant={kind === 'checker' ? 'secondary' : 'ghost'}
-                    aria-pressed={kind === 'checker'}
-                    onClick={() => setKind('checker')}
-                  >
-                    {t('rep.kindChecker')}
-                  </Button>
-                  <Button
-                    variant={kind === 'cube' ? 'secondary' : 'ghost'}
-                    aria-pressed={kind === 'cube'}
-                    onClick={() => setKind('cube')}
-                  >
-                    {t('rep.kindCube')}
-                  </Button>
+                  {humanColor && (
+                    <label className="rep-select">
+                      <span className="rep-select__cap">{t('rep.scopeCap')}</span>
+                      <select value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
+                        <option value="mine">{t('rep.scopeMine')}</option>
+                        <option value="opp">{t('rep.scopeOpp')}</option>
+                        <option value="all">{t('rep.scopeAll')}</option>
+                      </select>
+                    </label>
+                  )}
+                  {/* Hata türü: pul (tas) hamleleri ile küp kararlarını ayır (kullanıcı isteği). */}
+                  <label className="rep-select">
+                    <span className="rep-select__cap">{t('rep.kindCap')}</span>
+                    <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+                      <option value="all">{t('rep.kindAll')}</option>
+                      <option value="checker">{t('rep.kindChecker')}</option>
+                      <option value="cube">{t('rep.kindCube')}</option>
+                    </select>
+                  </label>
                 </div>
                 <div className="analysis-rows">
                   {rows.map(({ e, i }, idx) => {
