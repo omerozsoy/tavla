@@ -10764,7 +10764,9 @@ export default function App() {
     analyzer: menuProps.onAnalyzer,
     matAnalyzer: menuProps.onMatAnalyzer,
     photoAnalysis: menuProps.onPhotoAnalysis,
-    videoAnaliz: menuProps.onVideoAnaliz,
+    // YALNIZ ADMIN görür (kullanıcı direktifi): handler undefined -> menüde gizli (organizerPanel deseni).
+    // Backend /video route'ları da 'admin' middleware ile korunur (URL ile erişen non-admin 403 alır).
+    videoAnaliz: user?.is_admin ? menuProps.onVideoAnaliz : undefined,
     blunders: menuProps.onBlunders,
     matchHistory: menuProps.onMatchHistory,
     info: menuProps.onInfo,
