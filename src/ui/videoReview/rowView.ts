@@ -9,7 +9,8 @@ export type Band = 'good' | 'ok' | 'bad' | 'blunder'
 // yoksa ham loss'u kullanır.
 export function riskBand(entry: LogEntry | null): Band {
   if (!entry) return 'good'
-  const loss = entry.prAdjustedEquityLoss ?? entry.loss ?? 0
+  // KÜP kararında kayıp cube.loss'ta (top-level loss = pul equity'si, küpte ~0); MatReport deseni.
+  const loss = entry.cube ? (entry.cube.loss ?? 0) : (entry.prAdjustedEquityLoss ?? entry.loss ?? 0)
   if (loss < 0.02) return 'good'
   if (loss < 0.04) return 'ok'
   if (loss < 0.08) return 'bad'

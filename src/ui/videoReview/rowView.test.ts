@@ -14,6 +14,12 @@ describe('rowView', () => {
     expect(riskBand(E(0.1))).toBe('blunder')
   })
 
+  it('riskBand: küp kararında kayıp cube.loss\'tan okunur (top-level loss değil)', () => {
+    // Küp entry: top-level loss ~0 (pul equity'si) ama cube.loss=0.2 (karar kaybı) -> blunder.
+    const cube = { notation: 'Double', best: '', loss: 0, cube: { win: 0, equity: 0, recommended: '', chosen: '', correct: false, loss: 0.2 } } as unknown as LogEntry
+    expect(riskBand(cube)).toBe('blunder')
+  })
+
   it('rowLabel: zar "31" -> "3-1" + notasyon', () => {
     const t: VideoTurn = { p: 'W', d: '31', m: '8/5 6/5' }
     expect(rowLabel(t)).toEqual({ dice: '3-1', move: '8/5 6/5' })
