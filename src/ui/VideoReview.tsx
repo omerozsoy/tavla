@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LogEntry } from './MatchReport'
-import type { VideoTurn } from '../api'
+import { videoMediaUrl, type VideoTurn } from '../api'
 import Board from './Board'
 import { pipCount } from '../engine/evaluate'
 import { alignTurnsToLog } from './videoReview/align'
 import { groupByGame, editTurn, insertTurn, deleteTurn, swapPlayers } from './videoReview/turnsModel'
 import { riskBand, rowLabel } from './videoReview/rowView'
 import { boardPosForTurn } from './videoReview/boardPos'
+import { seekTimeForTurn } from './videoReview/seek'
 import './VideoReview.css'
 
 const NO_FROMS = new Set<number | 'bar'>()
@@ -27,6 +28,22 @@ export default function VideoReview({ jobId, turns: initial, log, names, matchLe
   const [turns, setTurns] = useState<VideoTurn[]>(initial)
   const [sel, setSel] = useState(0)
   const [editing, setEditing] = useState<number | null>(null)
+  const [mediaUrl, setMediaUrl] = useState<string | null>(null)
+  const [mediaErr, setMediaErr] = useState(false)
+  const videoRef = useRef<HTMLVideoElement>(null)
+
+  // İmzalı video URL'i bir kez al (Bearer yok -> <video src>). Budanmış/yok -> hata mesajı.
+  useEffect(() => {
+    let alive = true
+    videoMediaUrl(jobId).then((r) => alive && setMediaUrl(r.url)).catch(() => alive && setMediaErr(true))
+    return () => { alive = false }
+  }, [jobId])
+
+  // Seçili hamle değişince videoyu o ana sapla (t null -> seek yok).
+  useEffect(() => {
+    const t = seekTimeForTurn(turns, sel)
+    if (t != null && videoRef.current) videoRef.current.currentTime = t
+  }, [sel, turns])
 
   const aligned = useMemo(() => alignTurnsToLog(turns, log), [turns, log])
   const groups = useMemo(() => groupByGame(turns), [turns])
@@ -94,9 +111,20 @@ export default function VideoReview({ jobId, turns: initial, log, names, matchLe
           ))}
         </div>
 
-        {/* ORTA: senkron video (Task 6) */}
-        <div className="vr-video" data-job={jobId}>
-          <div className="vr-video-ph">Video (Task 6)</div>
+        {/* ORTA: senkron video */}
+        <div className="vr-video">
+          {mediaUrl ? (
+            <div className="vr-video-wrap">
+              <div className="vr-video-top">Hamle {sel + 1}/{turns.length}</div>
+              <video ref={videoRef} src={mediaUrl} controls className="vr-video-el" />
+              <div className="vr-video-ctrls">
+                <button type="button" disabled={sel <= 0} onClick={() => setSel((s) => Math.max(0, s - 1))}>◄ Önceki</button>
+                <button type="button" disabled={sel >= turns.length - 1} onClick={() => setSel((s) => Math.min(turns.length - 1, s + 1))}>Sonraki ►</button>
+              </div>
+            </div>
+          ) : (
+            <div className="vr-video-ph">{mediaErr ? 'Video yok / süresi doldu' : 'Video yükleniyor…'}</div>
+          )}
         </div>
 
         {/* SAĞ: seçili hamlenin tahtası (salt-gösterim) */}

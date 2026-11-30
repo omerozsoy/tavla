@@ -81,6 +81,16 @@
 }
 .vr-video-ph, .vr-board-ph { color: #999; font-size: 0.85rem; }
 
+.vr-video-wrap { display: flex; flex-direction: column; gap: 0.4rem; width: 100%; padding: 0.4rem; }
+.vr-video-top { font-size: 0.8rem; color: #555; text-align: center; }
+.vr-video-el { width: 100%; max-height: 50vh; border-radius: 6px; background: #000; }
+.vr-video-ctrls { display: flex; gap: 0.5rem; justify-content: center; }
+.vr-video-ctrls button {
+  border: 1px solid #ccc; background: #faf7f6; border-radius: 6px;
+  padding: 0.3rem 0.8rem; cursor: pointer; font-size: 0.82rem;
+}
+.vr-video-ctrls button:disabled { opacity: 0.4; cursor: not-allowed; }
+
 .vr-board-wrap { display: flex; flex-direction: column; gap: 0.5rem; align-items: center; width: 100%; padding: 0.5rem; }
 .vr-endpos {
   border: 1px solid #ccc; background: #faf7f6; border-radius: 6px;
