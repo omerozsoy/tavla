@@ -24,6 +24,7 @@ import {
   getMyTeam,
   getTeam,
   getTeams,
+  getBrandingLogos,
   getTeamsChampions,
   grantTeamCoins,
   inviteToTeam,
@@ -256,6 +257,8 @@ function SeasonRewards() {
 function SeasonBanner() {
   const { t } = useT()
   const [now, setNow] = useState(() => new Date())
+  const [logo, setLogo] = useState('/takimlar-ligi-logo.png')
+  useEffect(() => { getBrandingLogos().then((l) => setLogo(l.takimlar)) }, [])
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(id)
@@ -275,7 +278,7 @@ function SeasonBanner() {
       <div className="season-banner-logo-wrap" style={{
         flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
       }}>
-        <img className="season-banner-logo" src="/takimlar-ligi-logo.png" alt="" width={120} height={120} style={{ display: 'block' }} />
+        <img className="season-banner-logo" src={logo} alt="" width={120} height={120} style={{ display: 'block' }} />
       </div>
       <div style={{
         flex: 1, minWidth: 0,

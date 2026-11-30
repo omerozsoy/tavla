@@ -105,6 +105,12 @@ class TournamentResource extends Resource
                     ->searchable()
                     ->preload()
                     ->nullable(),
+                Forms\Components\FileUpload::make('logo')
+                    ->label('Turnuva logosu')
+                    ->helperText('Bu turnuvaya özel logo (düzenleyen kurumdan bağımsız). Turnuva sayfasında düzenleyen kurum adının yanında görünür. Boş bırakılabilir. PNG önerilir.')
+                    ->image()->disk('uploads')->directory('tournament')->visibility('public')
+                    ->imagePreviewHeight('120')
+                    ->nullable(),
                 Forms\Components\Select::make('size')
                     ->label('Kapasite (kişi)')
                     ->helperText('Sınırsız: kaç kişi katılırsa ağaç ona göre kurulur (ör. 6 kişi -> 8 kişilik ağaç, 2 Bye). Sayı seçilirse en fazla o kadar kişi katılabilir; ağaç yine katılan sayısına göre kurulur.')

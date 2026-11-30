@@ -824,9 +824,17 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
                 </>
               )}
             </span>
-            {active.organizer && (
+            {(active.organizer || active.logo) && (
               <span className="tourn-meta-inline tourn-org-name">
-                {t('tourn.organization')}: <b>{active.organizer.name}</b>
+                {active.organizer && <>{t('tourn.organization')}: <b>{active.organizer.name}</b></>}
+                {/* Turnuvaya özel logo (admin panel > turnuva düzenle > Turnuva logosu) — kurum adının yanında. */}
+                {active.logo && (
+                  <img
+                    src={orgLogoSrc(active.logo) ?? undefined}
+                    alt=""
+                    style={{ height: 26, width: 'auto', verticalAlign: 'middle', marginInlineStart: active.organizer ? 8 : 0, borderRadius: 2 }}
+                  />
+                )}
               </span>
             )}
           </div>

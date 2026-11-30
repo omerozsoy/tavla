@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Support\NicknameFilter;
 use App\Support\Referral;
 use Filament\Actions\Action;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Textarea;
@@ -120,6 +121,8 @@ class SiteSettings extends Page implements HasForms
             'pr_min_decisions' => Setting::int('pr_min_decisions', 100),
             'gtag_enabled' => Setting::bool('gtag_enabled', false),
             'gtag_id' => Setting::get('gtag_id', ''),
+            'super_lig_logo' => Setting::get('super_lig_logo', ''),
+            'takimlar_ligi_logo' => Setting::get('takimlar_ligi_logo', ''),
             'banned_nicknames' => NicknameFilter::rawList(),
         ]);
     }
@@ -185,6 +188,18 @@ class SiteSettings extends Page implements HasForms
                             ->maxLength(120)
                             ->helperText('Google Ads için AW-…, GA4 için G-…. Birden fazla etiketi VİRGÜLLE ayır (örn. AW-123,G-XYZ).'),
                     ])->columns(2),
+                Section::make('Lig Logoları')
+                    ->description('Süper Lig (/tavlatv-super-lig) ve Takımlar Ligi (/takimlar-ligi) sayfalarındaki büyük logo. Boş bırakılırsa gömülü varsayılan logo gösterilir. PNG önerilir (şeffaf arka plan). Kaydettikten sonra açık istemciler birkaç dakika içinde yeni logoyu görür.')
+                    ->schema([
+                        FileUpload::make('super_lig_logo')->label('Süper Lig logosu')
+                            ->image()->disk('uploads')->directory('league')->visibility('public')
+                            ->imagePreviewHeight('120')
+                            ->helperText('Varsayılan: gömülü super-lig-logo.png.'),
+                        FileUpload::make('takimlar_ligi_logo')->label('Takımlar Ligi logosu')
+                            ->image()->disk('uploads')->directory('league')->visibility('public')
+                            ->imagePreviewHeight('120')
+                            ->helperText('Varsayılan: gömülü takimlar-ligi-logo.png.'),
+                    ])->columns(2),
                 Section::make('Yasaklı Takma Adlar (Küfür Filtresi)')
                     ->description('Kayıt ve profil düzenlemede takma ad bu listedeki kelimeleri içeremez. Her satıra (veya virgülle) bir kelime yaz. Eşleşme küçük/büyük harf, Türkçe karakter ve 4mk/a.m.k gibi kaçışlara dayanıklıdır (kelime, adın herhangi bir yerinde geçerse engellenir). Boş bırakırsan filtre kapanır.')
                     ->schema([
@@ -210,6 +225,12 @@ class SiteSettings extends Page implements HasForms
         }
         if (array_key_exists('gtag_enabled', $data)) {
             Setting::put('gtag_enabled', $data['gtag_enabled'] ? '1' : '0');
+        }
+        // Lig logoları: uploads diskine göre YOL (örn. "league/abc.png"); boş = gömülü varsayılan.
+        foreach (['super_lig_logo', 'takimlar_ligi_logo'] as $k) {
+            if (array_key_exists($k, $data)) {
+                Setting::put($k, trim((string) $data[$k]));
+            }
         }
         // Yasaklı takma ad listesi (satır/virgül ayrık ham metin). Boş = filtre kapalı.
         if (array_key_exists('banned_nicknames', $data)) {

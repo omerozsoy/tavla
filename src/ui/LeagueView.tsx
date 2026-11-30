@@ -8,6 +8,7 @@ import SeoAppSection from './SeoAppSection'
 import {
   applyToLeague,
   confirmLeagueTime,
+  getBrandingLogos,
   getLeague,
   getLeagueMe,
   getLeagueSeason,
@@ -57,6 +58,8 @@ export default function LeagueView(props: Props) {
   const [tab, setTab] = useState<Tab>('standings')
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [logo, setLogo] = useState('/super-lig-logo.png')
+  useEffect(() => { getBrandingLogos().then((l) => setLogo(l.superLig)) }, [])
   const [proposeAt, setProposeAt] = useState('')
   const readiedRef = useRef(false)
   const enteredRef = useRef(false)
@@ -173,7 +176,7 @@ export default function LeagueView(props: Props) {
             <div className="season-banner-logo-wrap" style={{
               flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}>
-              <img className="season-banner-logo" src="/super-lig-logo.png" alt="" width={120} height={120} style={{ display: 'block' }} />
+              <img className="season-banner-logo" src={logo} alt="" width={120} height={120} style={{ display: 'block' }} />
             </div>
             <div style={{ ...cardStyle, flex: 1, minWidth: 0, marginBottom: 0, borderTop: '3px solid var(--accent)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <strong>{season.name}</strong>

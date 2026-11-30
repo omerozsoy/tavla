@@ -255,6 +255,21 @@ export async function getRealtimeConfig(): Promise<{ enabled: boolean; key: stri
   return req('/realtime-config')
 }
 
+// Lig sayfası logoları (admin panelden yönetilir; realtime-config'ten gelir). Tam URL döner
+// (boşsa backend gömülü varsayılanı verir). Modül-seviyesinde cache'li -> iki banner tek istek paylaşır.
+let _brandingLogos: Promise<{ superLig: string; takimlar: string }> | null = null
+export function getBrandingLogos(): Promise<{ superLig: string; takimlar: string }> {
+  if (!_brandingLogos) {
+    _brandingLogos = req<{ superLigLogo?: string; takimlarLigiLogo?: string }>('/realtime-config')
+      .then((d) => ({
+        superLig: d.superLigLogo || '/super-lig-logo.png',
+        takimlar: d.takimlarLigiLogo || '/takimlar-ligi-logo.png',
+      }))
+      .catch(() => ({ superLig: '/super-lig-logo.png', takimlar: '/takimlar-ligi-logo.png' }))
+  }
+  return _brandingLogos
+}
+
 // Açılış Pratiği havuzu (public, lazy): band başı sayı + sayfalı pozisyonlar (bundle'a gömülü DEĞİL).
 export async function getOpeningCounts(): Promise<Record<string, number>> {
   return req('/opening-positions/counts')
@@ -1851,6 +1866,8 @@ export interface Tournament {
   venue?: string | null
   /** Turnuvayi duzenleyen kurum (panelden secilir). logo = ciplak yol, /uploads/ ile oneklenir. */
   organizer?: { id: number; name: string; logo?: string | null } | null
+  /** Turnuvaya özel logo (düzenleyen kurumdan bağımsız); çıplak yol, /uploads/ ile öneklenir. */
+  logo?: string | null
   size: number
   status: 'open' | 'running' | 'finished'
   count: number

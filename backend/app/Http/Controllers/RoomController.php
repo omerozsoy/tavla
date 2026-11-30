@@ -3130,6 +3130,10 @@ class RoomController extends Controller
             // Admin-tetikli güncelleme sinyali: panelden "Güncelleme Bildir"e basınca artar.
             // İstemci (autoUpdate) boot'taki değeri baz alır; artınca güncelleme banner'ı gösterir.
             'updateNonce' => Setting::int('update_nonce', 0),
+            // Lig sayfası logoları (admin panel: Ayarlar > Site Ayarları > Lig Logoları). Boşsa gömülü
+            // statik varsayılan. Değer uploads diskine göre yol -> tam URL (/uploads/...) döndürülür.
+            'superLigLogo' => ($sl = Setting::get('super_lig_logo', '')) !== '' ? '/uploads/'.ltrim($sl, '/') : '/super-lig-logo.png',
+            'takimlarLigiLogo' => ($tl = Setting::get('takimlar_ligi_logo', '')) !== '' ? '/uploads/'.ltrim($tl, '/') : '/takimlar-ligi-logo.png',
         ]);
     }
 

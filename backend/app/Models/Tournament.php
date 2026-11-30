@@ -34,7 +34,7 @@ class Tournament extends Model
     }
 
     protected $fillable = [
-        'name', 'type', 'venue', 'organizer_id', 'size', 'status', 'active', 'register_until', 'creator_id', 'manager_user_id', 'players', 'bracket', 'swiss_state', 'champion_id',
+        'name', 'type', 'venue', 'organizer_id', 'logo', 'size', 'status', 'active', 'register_until', 'creator_id', 'manager_user_id', 'players', 'bracket', 'swiss_state', 'champion_id',
         'prize_coins', 'prize_desc', 'prize_paid', 'entry_fee', 'prizes',
         'pool_enabled', 'pool_pcts', // yüzdeli ödül havuzu (giriş ücretleri −%10 komisyon -> 1./2./3.); bkz TournamentPool
         'join_password', // opsiyonel katilim sifresi; null/'' = halka acik

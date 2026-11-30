@@ -1731,6 +1731,8 @@ class TournamentController extends Controller
                 'name' => $t->organizer->title,
                 'logo' => $t->organizer->image, // ciplak yol; frontend /uploads/ ile onekler
             ] : null,
+            'logo' => $t->logo, // turnuvaya ozel logo (ciplak yol); duzenleyen kurum adinin yaninda gosterilir
+
             'size' => $t->size,
             'status' => $t->status,
             'count' => count(array_filter($t->players ?? [], fn ($p) => $p !== null)),
