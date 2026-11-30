@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LogEntry } from './MatchReport'
-import { videoMediaUrl, type VideoTurn } from '../api'
+import { videoCorrect, videoMediaUrl, type VideoTurn } from '../api'
 import Board from './Board'
 import { pipCount } from '../engine/evaluate'
 import { alignTurnsToLog } from './videoReview/align'
@@ -8,6 +8,7 @@ import { groupByGame, editTurn, insertTurn, deleteTurn, swapPlayers } from './vi
 import { riskBand, rowLabel } from './videoReview/rowView'
 import { boardPosForTurn } from './videoReview/boardPos'
 import { seekTimeForTurn } from './videoReview/seek'
+import { clampSel } from './videoReview/revalidate'
 import './VideoReview.css'
 
 const NO_FROMS = new Set<number | 'bar'>()
@@ -24,10 +25,28 @@ type Props = {
 
 // TrackGammon 1:1 3-panelli düzelt editörü. Sol = düzenlenebilir hamle listesi (turns kaynak,
 // log risk-annotasyon). Orta = senkron video (Task 6). Sağ = tahta (Task 5).
-export default function VideoReview({ jobId, turns: initial, log, names, matchLength, onClose }: Props) {
+export default function VideoReview({ jobId, turns: initial, log: initialLog, names, matchLength, onClose }: Props) {
   const [turns, setTurns] = useState<VideoTurn[]>(initial)
+  const [log, setLog] = useState<LogEntry[]>(initialLog)
   const [sel, setSel] = useState(0)
   const [editing, setEditing] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  // Re-run validation: düzenlenen turları gönder -> .mat yeniden + yeniden analiz -> log tazele.
+  async function revalidate() {
+    if (busy) return
+    setBusy(true); setErr(null)
+    try {
+      const r = await videoCorrect(jobId, turns)
+      setLog(r.analysis?.log ?? [])
+      setSel((s) => clampSel(s, turns.length))
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Yeniden analiz başarısız (gnubg geçici olabilir)')
+    } finally {
+      setBusy(false)
+    }
+  }
   const [mediaUrl, setMediaUrl] = useState<string | null>(null)
   const [mediaErr, setMediaErr] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -59,7 +78,13 @@ export default function VideoReview({ jobId, turns: initial, log, names, matchLe
     <div className="vr">
       <div className="vr-head">
         <h1>Video Düzelt {matchLength ? `· ${matchLength} puan` : ''}</h1>
-        <button type="button" className="vr-close" onClick={onClose}>Kapat</button>
+        <span className="vr-head-actions">
+          {err && <span className="vr-err">{err}</span>}
+          <button type="button" className="vr-revalidate" disabled={busy} onClick={revalidate}>
+            {busy ? 'Analiz ediliyor…' : '↻ Re-run validation'}
+          </button>
+          <button type="button" className="vr-close" onClick={onClose}>Kapat</button>
+        </span>
       </div>
 
       <div className="vr-panels">

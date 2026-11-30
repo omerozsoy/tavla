@@ -12,6 +12,13 @@
   justify-content: space-between;
 }
 .vr-head h1 { font-size: 1.15rem; margin: 0; }
+.vr-head-actions { display: inline-flex; align-items: center; gap: 0.5rem; }
+.vr-revalidate {
+  background: var(--vr-brand); color: #fff; border: none; border-radius: 6px;
+  padding: 0.35rem 0.9rem; cursor: pointer; font-size: 0.85rem;
+}
+.vr-revalidate:disabled { opacity: 0.6; cursor: not-allowed; }
+.vr-err { color: #c0392b; font-size: 0.8rem; }
 .vr-close {
   border: 1px solid #ccc; background: #f4f4f4; border-radius: 6px;
   padding: 0.35rem 0.8rem; cursor: pointer;

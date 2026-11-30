@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import GeometryAligner, { type Geometry } from './GeometryAligner'
-import MatReview, { computeSummary, type MatSummary } from './MatReview'
+import VideoReview from './VideoReview'
 import type { LogEntry } from './MatchReport'
 import {
   videoUpload,
@@ -16,12 +16,13 @@ import {
 } from '../api'
 import './VideoAnaliz.css'
 
-// İnceleme (hint-by-hint) MatReview durumu — cached analysis varsa onu, yoksa analyze çağır.
+// İnceleme/düzelt editörü (VideoReview) durumu — cached analysis varsa onu, yoksa analyze çağır.
 type ReviewState = {
+  jobId: number
+  turns: import('../api').VideoTurn[]
   log: LogEntry[]
   names: string[] | null
   matchLength: number | null
-  summary: MatSummary | null
 }
 
 // --- Saf karar mantığı (test edilir; React glue aşağıda) ---
@@ -70,10 +71,11 @@ export default function VideoAnaliz({ titleOverride, onClose }: { titleOverride?
       const a: MatReviewResp = d.analysis?.ok ? d.analysis : (await videoAnalyze(id)).analysis
       if (!a?.ok || !Array.isArray(a.log) || a.log.length === 0) throw new Error('Analiz alınamadı')
       setReview({
+        jobId: id,
+        turns: d.turns ?? [],
         log: a.log,
         names: a.names ?? null,
         matchLength: a.matchLength ?? d.match_length ?? null,
-        summary: computeSummary(a.log, a.names ?? null, 0),
       })
     } catch (e) {
       setReviewErr(e instanceof Error ? e.message : 'Analiz başarısız (gnubg geçici olabilir, tekrar dene)')
@@ -84,11 +86,12 @@ export default function VideoAnaliz({ titleOverride, onClose }: { titleOverride?
 
   if (review) {
     return (
-      <MatReview
+      <VideoReview
+        jobId={review.jobId}
+        turns={review.turns}
         log={review.log}
         names={review.names}
         matchLength={review.matchLength}
-        summary={review.summary}
         onClose={() => setReview(null)}
       />
     )
