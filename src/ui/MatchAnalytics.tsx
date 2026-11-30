@@ -504,9 +504,14 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
                         <span className="mh-info">
                           <span className="mh-nm">{meName}</span>
                           <span className="mh-tags">
-                            {m.pr != null && (
-                              <span className={`mh-prc ${prCls(m.pr)}`}>PR {m.pr.toFixed(1)}</span>
-                            )}
+                            {/* Kendi PR'ı da otoriter: gnubg_pr ?? pr (rakiple aynı kaynak;
+                                pr==gnubg_pr ama ayrışırsa tek-kaynak korunur). */}
+                            {(() => {
+                              const myPr = m.gnubg_pr ?? m.pr ?? null
+                              return myPr != null ? (
+                                <span className={`mh-prc ${prCls(myPr)}`}>PR {myPr.toFixed(1)}</span>
+                              ) : null
+                            })()}
                             {selfLuck && (
                               <span className={`mh-luck ${selfLuck.pos ? 'good' : 'bad'}`} title={t('mh.dLuck')}>
                                 <Icon name="dice" size={13} /> {selfLuck.text}
