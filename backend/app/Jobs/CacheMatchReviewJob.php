@@ -93,7 +93,11 @@ class CacheMatchReviewJob implements ShouldQueue
         }
         // affinity=room_code: maç-İÇİ warm ile AYNI instance -> gnubg review eval cache'i (gid bazlı)
         // paylaşılır -> warm ısıttıysa bu çağrı cache hit'le ~anında döner (maç 6J8YL 52s -> ~saniye).
-        $res = $client->reviewMatch($mat, $this->plies, null, $mr->room_code ?: null);
+        // AMA force=true (toplu backfill) için affinity KAPALI: eski maçta warm cache YOK (lokalite
+        // faydasız) + affinity her maçı tek "home" instance'a kilitler -> büyük backfill'de 3-4 instance
+        // çalışıp havuzun geri kalanı boş kalır (gözlemlendi 2026-11-30). null affinity -> shuffle ->
+        // iş TÜM heavy havuzuna dağılır (16+ instance paralel). Canlı (force=false) lokaliteyi korur.
+        $res = $client->reviewMatch($mat, $this->plies, null, $this->force ? null : ($mr->room_code ?: null));
         if (! is_array($res) || empty($res['ok'])) {
             Log::warning('review önbellek: gnubg review başarısız (yok sayildi)', ['id' => $mr->id]);
             $tombstone();
