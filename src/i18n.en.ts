@@ -1857,6 +1857,7 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'photo.analyze': 'Analyse',
   'photo.analyzing': 'Analysing…',
   'photo.dice': 'Dice',
+  'photo.diceNone': '— none',
   'photo.best': 'Best move',
   'photo.invalid': 'Could not read the board clearly. Retake from above, in landscape and good light, with the whole board in the frame.',
   'photo.failed': 'Analysis failed. Please try again.',

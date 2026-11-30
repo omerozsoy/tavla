@@ -296,7 +296,9 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
   }
 
   // Kullanici okunan zari duzeltir: tek haneyi degistir -> yeni [d1,d2] ile yeniden analiz.
+  // val=0 ("yok"): zar atilmamis -> ikisini de temizle, gnubg hamle degil KUP KARARI doner.
   function changeDie(idx: 0 | 1, val: number) {
+    if (val === 0) return void applySettings(match, undefined, [])
     const cur = (result!.position?.dice ?? []).filter((d) => d >= 1 && d <= 6)
     const next = [cur[0] ?? val, cur[1] ?? val] as number[]
     next[idx] = val
@@ -832,6 +834,8 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
                         disabled={cubeBusy}
                         onChange={(e) => changeDie(idx, Number(e.target.value))}
                       >
+                        {/* 0 = zar yok (zar atilmadan once / kup karari senaryosu) */}
+                        <option value={0}>{t('photo.diceNone')}</option>
                         {[1, 2, 3, 4, 5, 6].map((d) => (
                           <option key={d} value={d}>
                             {d}

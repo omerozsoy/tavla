@@ -1916,6 +1916,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'photo.analyze': 'Analiz Et',
   'photo.analyzing': 'Analiz ediliyor…',
   'photo.dice': 'Zar',
+  'photo.diceNone': '— yok',
   'photo.best': 'En iyi hamle',
   'photo.invalid': 'Tahtayı net okuyamadık. Yukarıdan, yatay ve iyi ışıkta tekrar çek; tahtanın tamamı çerçevede görünsün.',
   'photo.failed': 'Analiz başarısız oldu. Lütfen tekrar dene.',
