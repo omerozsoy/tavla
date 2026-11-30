@@ -265,6 +265,11 @@ Route::middleware('throttle:20,1,game-logs')->post('/game-logs', [GameLogControl
 // uid yeterince rastgele (yetenek anahtarı); içerik yalnız hamle kaydı -> açık uç (misafir dostu).
 Route::middleware('throttle:30,1,game-logs-mat')->get('/game-logs/{uid}/mat', [GameLogController::class, 'mat']);
 
+// Video inceleme oynatıcısı: optimize videoyu Range (seek) ile servis eder. YETKİ İMZADADIR
+// ('signed' middleware) çünkü <video> elementi Bearer header taşıyamaz; imzalı URL media-url'den alınır.
+Route::get('/video/{videoJob}/media', [VideoAnalysisController::class, 'media'])
+    ->middleware(['signed', 'throttle:120,1,video-media'])->name('video.media');
+
 // Giris gerektiren
 Route::middleware(['auth:sanctum', EnsureActiveAccount::class])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])
@@ -296,6 +301,9 @@ Route::middleware(['auth:sanctum', EnsureActiveAccount::class])->group(function 
         ->middleware('throttle:30,1,video-analyze');
     Route::post('/video/{videoJob}/correct', [VideoAnalysisController::class, 'correct'])
         ->middleware('throttle:30,1,video-correct');
+    // İnceleme oynatıcısı için optimize videonun imzalı geçici URL'i (owner-auth).
+    Route::get('/video/{videoJob}/media-url', [VideoAnalysisController::class, 'mediaUrl'])
+        ->middleware('throttle:60,1,video-media-url');
     // Kullanici ayarlari (kup deger/sahip + mac uzunluk/skor/crawford) -> ayni konum gnubg'ye yeniden
     Route::post('/photo-analysis/{photoAnalysis}/settings', [PhotoAnalysisController::class, 'settings'])
         ->middleware('throttle:30,1,photo-settings');

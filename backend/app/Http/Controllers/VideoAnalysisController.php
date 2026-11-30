@@ -9,6 +9,7 @@ use App\Support\MatFromLog;
 use App\Support\VideoFrame;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 
 class VideoAnalysisController extends Controller
 {
@@ -156,6 +157,26 @@ class VideoAnalysisController extends Controller
         // kopyayı üretip orijinali budar; optimize kopya inceleme oynatıcısı için TUTULUR.
 
         return response()->json(['status' => $videoJob->status, 'analysis' => $review]);
+    }
+
+    /** Optimize videonun imzalı geçici URL'i (inceleme oynatıcısı). <video> Bearer taşıyamaz -> imza. */
+    public function mediaUrl(Request $request, VideoJob $videoJob)
+    {
+        $this->authorizeOwner($request, $videoJob);
+        abort_if(blank($videoJob->optimized_path), 404, 'Video hazır değil.');
+
+        return response()->json([
+            'url' => URL::temporarySignedRoute('video.media', now()->addHours(2), ['videoJob' => $videoJob->id]),
+        ]);
+    }
+
+    /** Optimize videoyu Range (seek) destekli servis et; yetki imzadadır ('signed' middleware). */
+    public function media(VideoJob $videoJob)
+    {
+        abort_if(blank($videoJob->optimized_path) || ! Storage::disk('local')->exists($videoJob->optimized_path), 404);
+
+        // BinaryFileResponse Range'i otomatik işler (faststart kopya -> akıcı seek).
+        return response()->file(Storage::disk('local')->path($videoJob->optimized_path));
     }
 
     /** Sadece kendi kaydına erişim (başka hesabın işine 403). */

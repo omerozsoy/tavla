@@ -526,6 +526,11 @@ export async function videoCorrect(
   return req(`/video/${id}/correct`, { method: 'POST', body: JSON.stringify({ turns }) })
 }
 
+/** Optimize videonun imzalı geçici URL'i (inceleme oynatıcısı <video src>). Bearer header yok -> imza. */
+export async function videoMediaUrl(id: number): Promise<{ url: string }> {
+  return req(`/video/${id}/media-url`)
+}
+
 export async function register(
   input: Profile & { password: string },
 ): Promise<ServerUser> {
