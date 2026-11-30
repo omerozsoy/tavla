@@ -131,6 +131,9 @@ export default function MatchReport({
   // gidisatini iki taraftan sirayla takip edersin.
   // humanColor yoksa (bot-vs-bot/izleyici) ayrim anlamsiz -> hepsi gosterilir (toggle gizli).
   const [scope, setScope] = useState<'mine' | 'opp' | 'all'>('mine')
+  // Hata türü: 'all' = pul+küp, 'checker' = yalnız pul (tas) hamleleri, 'cube' = yalnız küp kararları.
+  const [kind, setKind] = useState<'all' | 'checker' | 'cube'>('all')
+  const inKind = (e: LogEntry) => kind === 'all' || (kind === 'cube' ? !!e.cube : !e.cube)
   // Etkin insan rengi: kaydedilmis maclarda hc bazen ters gelebiliyor (eski kayit / online
   // senkron). "Benim" tarafinda hic analiz edilebilir hamle yokken rakip tarafinda varsa
   // etiketleme kesinlikle terstir -> otomatik cevir. Dogru veride tetiklenmez.
@@ -216,7 +219,11 @@ export default function MatchReport({
     .map((e, i) => ({ e, i }))
     .filter(({ e }) => inScope(e))
     .sort((a, b) => (a.e.game ?? 0) - (b.e.game ?? 0) || (a.e.seq ?? a.i) - (b.e.seq ?? b.i))
-  const rows = worstFirst ? mistakes.slice().sort((a, b) => lossOf(b.e) - lossOf(a.e)) : ordered
+  // En Kötüler: ÖNCE oyuna göre blokla (1. oyunun en kötüleri, 2. oyununki…), oyun İÇİNDE kayba göre
+  // (en ağır üstte). Böylece hata hangi oyunda görülür (kullanıcı isteği) — düz global sıralama değil.
+  const rows = worstFirst
+    ? mistakes.slice().sort((a, b) => (a.e.game ?? 0) - (b.e.game ?? 0) || lossOf(b.e) - lossOf(a.e))
+    : ordered
   // Maç kaç oyun sürdü? (game index'leri) -> 1'den fazlaysa oyun ayracı/rozeti göster.
   const gameCount = new Set(log.filter((e) => e.game != null).map((e) => e.game)).size
   // "En Kötüler" sırasında satır, oyunundaki kaçıncı karar (hamle) olduğunu da göstersin — kullanıcı
@@ -586,9 +593,10 @@ export default function MatchReport({
                 <div className="analysis-rows">
                   {rows.map(({ e, i }, idx) => {
                     const b = band(lossOf(e))
-                    // Sıralı görünümde (worstFirst değil) oyun değişince "— OYUN N —" ayracı.
+                    // Oyun değişince "— OYUN N —" ayracı. En Kötüler de oyuna göre bloklu olduğundan
+                    // (1. oyunun en kötüleri, 2. oyununki…) her iki görünümde de ayraç gösterilir.
                     const prevGame = idx > 0 ? rows[idx - 1].e.game : undefined
-                    const showSep = !worstFirst && gameCount > 1 && e.game != null && e.game !== prevGame
+                    const showSep = gameCount > 1 && e.game != null && e.game !== prevGame
                     return (
                       <Fragment key={i}>
                         {showSep && (
@@ -602,20 +610,11 @@ export default function MatchReport({
                         >
                           <span className={`aq-dot ${b.cls}`} />
                           <span className="ar-no">{idx + 1}.</span>
-                          {/* Hatalı sıralamada (worstFirst) satır nereden: oyun + oyun-içi hamle no.
-                              Çok oyunluysa "oyun·hamle" (ör. 3·7), tek oyunluysa yalnız hamle no. */}
+                          {/* Rozet = oyun-İÇİ kaçıncı hamle (oyun bilgisi artık ayraç başlığında).
+                              Kullanıcı "3·18" formatını anlamadı -> yalnız hamle no, tooltip "18. hamle". */}
                           {worstFirst && moveNoByIdx.has(i) && (
-                            <span
-                              className="ar-game"
-                              title={
-                                gameCount > 1 && e.game != null
-                                  ? `${t('mrv.game', { n: e.game + 1 })} · ${t('rep.moveNo', { n: moveNoByIdx.get(i)! })}`
-                                  : t('rep.moveNo', { n: moveNoByIdx.get(i)! })
-                              }
-                            >
-                              {gameCount > 1 && e.game != null
-                                ? `${e.game + 1}·${moveNoByIdx.get(i)}`
-                                : moveNoByIdx.get(i)}
+                            <span className="ar-game" title={t('rep.moveNo', { n: moveNoByIdx.get(i)! })}>
+                              {moveNoByIdx.get(i)}
                             </span>
                           )}
                           {/* KÜP kararı satırı: zar/notasyon yerine küp ikonu + seçilen aksiyon (Katla/Kabul/Pas). */}
