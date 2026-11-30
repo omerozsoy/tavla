@@ -102,4 +102,27 @@ class MatSerializerGuardTest extends TestCase
         $this->assertStringContainsString('0 point match', $mat);
         $this->assertStringNotContainsString('and the match', $mat);
     }
+
+    // ===== Bounded (N-puan) coin maçı: son-oyun MEŞRU overshoot'u money SANILMAMALI =====
+
+    public function test_bounded_match_legit_overshoot_is_not_money(): void
+    {
+        // 5-puanlık maç. Oyun-başı skorları 0-0, 2-0, 4-0 (hepsi <5); SON oyun gammon/bg ile
+        // hedefi MEŞRU aşar (4-0 -> 6-0). Çağıran maxScore(6)>matchLength(5) sezgisiyle isMoney=true
+        // geçse DE games kanıtı bunu bounded gösterir -> "5 point match", "0 point match" DEĞİL.
+        // (435002 maçı regresyonu: 5pt coin 2-7, .mat yanlışlıkla "0 point match" üretiyordu.)
+        $games = [$this->game('white', 2, 1), $this->game('white', 2, 1), $this->game('white', 2, 1)];
+        $mat = MatSerializer::render($games, ['dialect' => 'gnubg', 'matchLength' => 5, 'isMoney' => true]);
+        $this->assertStringContainsString('5 point match', $mat);
+        $this->assertStringNotContainsString('0 point match', $mat);
+    }
+
+    public function test_unbounded_money_session_stays_money(): void
+    {
+        // Gerçek money: match_length NOMİNAL (1), oyunlar hedefi AŞAN skorlarda başlar (0-0, 2-0...).
+        // Oyun-başı 2 >= 1 -> bu sınırsız money oturumu; "0 point match" KORUNUR (MCX6B patlaması).
+        $games = [$this->game('white', 2, 1), $this->game('white', 2, 1), $this->game('black', 2, 1)];
+        $mat = MatSerializer::render($games, ['dialect' => 'gnubg', 'matchLength' => 1, 'isMoney' => true]);
+        $this->assertStringContainsString('0 point match', $mat);
+    }
 }

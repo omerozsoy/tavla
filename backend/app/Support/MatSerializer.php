@@ -44,6 +44,38 @@ class MatSerializer
         // Money session (bahisli, CANLI küp): .mat "0 point match" başlığı -> gnubg küpü CANLI,
         // gammon SAYILIR, skor sınırsız. 1-puanlık match (küp ölü, gammon yok) ile KARIŞTIRMA.
         $isMoney = (bool) ($opts['isMoney'] ?? false);
+        // ---- Bounded (N-puan) vs sınırsız money: OYUN-BAŞI skoru OTORİTER ----
+        // Bounded maçta HİÇBİR oyun hedefe ulaşmış skorda BAŞLAMAZ; yalnız SON oyunun bitişi
+        // gammon/backgammon ile hedefi MEŞRU aşar (5pt: 2-4 -> 2-7). Çağıran isMoney'i NİHAİ skorla
+        // tahmin eder (maxScore>matchLength) -> bu meşru overshoot'u money SANAR (435002: 5pt coin
+        // 2-7 yanlışlıkla "0 point match"). 2+ oyunlu maçta oyun-başı skorları KESİN ayırt eder:
+        // hiçbir oyun hedefe ulaşmadan başlıyorsa bu bounded N-puanlık maçtır (money'e indirme).
+        // Gerçek money'de (match_length NOMİNAL, kümülatif skor hedefi AŞAR) oyun-başı >= hedef olur
+        // -> money KORUNUR (MCX6B 99999 kalkanı). Tek/sıfır oyunda kanıt yok -> çağıranı koru.
+        if ($isMoney && count($games) >= 2) {
+            $cw = 0;
+            $cb = 0;
+            $reachedTarget = false;
+            foreach ($games as $g) {
+                if (max($cw, $cb) >= $matchLength) {
+                    $reachedTarget = true;
+                    break;
+                }
+                $oc = $g['outcome'] ?? null;
+                if (! $oc) {
+                    continue;
+                }
+                $pts = max(0, (int) ($oc['points'] ?? 0));
+                if (($oc['winner'] ?? '') === 'white') {
+                    $cw += $pts;
+                } else {
+                    $cb += $pts;
+                }
+            }
+            if (! $reachedTarget) {
+                $isMoney = false;
+            }
+        }
         $whiteName = $opts['whiteName'] ?? ($dialect === 'gnubg' ? 'White' : 'Player1');
         $blackName = $opts['blackName'] ?? ($dialect === 'gnubg' ? 'Black' : 'Player2');
         $COLW = $dialect === 'gnubg' ? 34 : 28;
