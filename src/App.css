@@ -37259,13 +37259,14 @@ body.has-bottom-nav .to-top {
 .analysis-game-sep {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   text-align: center;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  padding: 10px 2px 4px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  padding: 16px 2px 8px;
 }
 .mrv-game-sep::before,
 .mrv-game-sep::after,
@@ -37273,8 +37274,9 @@ body.has-bottom-nav .to-top {
 .analysis-game-sep::after {
   content: '';
   flex: 1;
-  height: 1px;
-  background: var(--border);
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 /* Hatalı-sıralama görünümünde satırın hangi oyundan olduğu: küçük yuvarlak rozet. */
 .ar-game {
