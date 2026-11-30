@@ -18,6 +18,15 @@ class BankTransferTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Hermetik: geliştirme makinesinin GERÇEK SHOPIER_PAT'i test env'ine sızınca Shopier::enabled()
+        // true oluyor -> card_gateway 'shopier' -> assertExactJson('manual') patlıyordu (CI'da boş→geçer).
+        // card_gateway ortam-türevli bir alan; exact-json'da pinlendiği için testte deterministik tut.
+        config(['services.shopier.pat' => '']);
+    }
+
     private function enableBank(): void
     {
         Setting::put('bank_transfer_enabled', 1);

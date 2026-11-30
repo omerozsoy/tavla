@@ -168,6 +168,7 @@ const FotoDuzelt = lazy(() => import('./ui/FotoDuzelt')) // admin foto düzeltme
 const USE_3D_BOARD = true
 import MatAnalyzer from './ui/MatAnalyzer'
 import PhotoAnalysis from './ui/PhotoAnalysis'
+import VideoAnaliz from './ui/VideoAnaliz'
 import SideMenu, { type NavItem } from './ui/SideMenu'
 import BottomNav from './ui/BottomNav'
 import { IS_NATIVE_APP, MOBILE_UI, APP_UI } from './appEnv'
@@ -1181,6 +1182,7 @@ export default function App() {
   const [analyzerOpen, setAnalyzerOpen] = useState(false) // pozisyon analiz modulu
   const [matAnalyzerOpen, setMatAnalyzerOpen] = useState(false) // Mat Analiz: .mat yukle + gnubg tam analiz
   const [photoAnalysisOpen, setPhotoAnalysisOpen] = useState(false) // Fotograftan analiz: foto yukle + tanima + gnubg
+  const [videoAnalizOpen, setVideoAnalizOpen] = useState(false) // Video analiz: mac videosu yukle -> geometri -> .mat + gnubg
   const [fotoDuzeltId, setFotoDuzeltId] = useState<number | null>(null) // admin foto duzeltme (/foto-duzelt/<id>)
   const [leaderboardOpen, setLeaderboardOpen] = useState(false) // liderlik tablosu modali
   const [duelOpen, setDuelOpen] = useState(false) // Bireysel Düello sayfası
@@ -1718,6 +1720,8 @@ export default function App() {
                                         ? 'mat-analiz'
                                       : photoAnalysisOpen
                                         ? 'foto-analiz'
+                                      : videoAnalizOpen
+                                        ? 'video-analiz'
                                       : achOpen
                                         ? 'basarimlar'
                                       : friendSetupOpen
@@ -2153,6 +2157,10 @@ export default function App() {
         case 'foto-analiz':
           if (!getToken()) { requireLogin(); break } // giris gerekli (API auth-only)
           setPhotoAnalysisOpen(true)
+          break
+        case 'video-analiz':
+          if (!getToken()) { requireLogin(); break } // giris gerekli (API auth-only)
+          setVideoAnalizOpen(true)
           break
         case 'foto-duzelt':
           // Admin foto duzeltme: /foto-duzelt/<id>. Login sart; admin zorlamasi API (403) + bilesende
@@ -10527,6 +10535,7 @@ export default function App() {
     setAnalyzerOpen(false)
     setMatAnalyzerOpen(false)
     setPhotoAnalysisOpen(false)
+    setVideoAnalizOpen(false) // video analiz sayfasi: navigasyonda kapanir
     setFotoDuzeltId(null) // admin foto duzeltme sayfasi: navigasyonda kapanir
     setEditProfile(false)
     setSpectate(null) // /izle URL sayfasi: menu/logo navigasyonu izlemeyi de kapatir
@@ -10674,6 +10683,7 @@ export default function App() {
     onAnalyzer: () => (!user ? requireLogin() : !premium ? requireMembership() : goPage(() => setAnalyzerOpen(true))),
     onMatAnalyzer: () => (!user ? requireLogin() : !premium ? requireMembership() : goPage(() => setMatAnalyzerOpen(true))),
     onPhotoAnalysis: () => (!user ? requireLogin() : goPage(() => setPhotoAnalysisOpen(true))),
+    onVideoAnaliz: () => (!user ? requireLogin() : goPage(() => setVideoAnalizOpen(true))),
     onBlunders: () => (!user ? requireLogin() : !premium ? requireMembership() : goPage(() => setBlunderOpen(true))),
     onMatchHistory: () => (!user ? requireLogin() : !premium ? requireMembership() : goPage(() => { setMatchHistReset((n) => n + 1); setMatchHistInitialId(null); setMatchHistOpen(true) })),
     onLessons: () => goPage(() => setLessonsOpen(true)),
@@ -10754,6 +10764,7 @@ export default function App() {
     analyzer: menuProps.onAnalyzer,
     matAnalyzer: menuProps.onMatAnalyzer,
     photoAnalysis: menuProps.onPhotoAnalysis,
+    videoAnaliz: menuProps.onVideoAnaliz,
     blunders: menuProps.onBlunders,
     matchHistory: menuProps.onMatchHistory,
     info: menuProps.onInfo,
@@ -11172,6 +11183,7 @@ export default function App() {
     analyzerOpen ||
     matAnalyzerOpen ||
     photoAnalysisOpen ||
+    videoAnalizOpen ||
     fotoDuzeltId !== null ||
     achOpen ||
     friendSetupOpen ||
@@ -11220,6 +11232,8 @@ export default function App() {
                         ? 'matAnalyzer'
                       : photoAnalysisOpen
                         ? 'photoAnalysis'
+                      : videoAnalizOpen
+                        ? 'videoAnaliz'
                       : friendSetupOpen
                         ? (inviteTarget ? '' : friendClassic ? 'klassikFriend' : 'playFriend') // maç daveti = menü öğesi değil (vurgu yok)
                       : clubsOpen
@@ -12205,6 +12219,23 @@ export default function App() {
             titleOverride={menuTitle('photoAnalysis')}
             onClose={() => {
               setPhotoAnalysisOpen(false)
+              setHome(true)
+            }}
+          />
+        </div>
+      </LobbyLayout>
+    )
+  }
+
+  // Video Analiz: GERCEK SAYFA (page-host) — foto-analiz deseni.
+  if (videoAnalizOpen) {
+    return (
+      <LobbyLayout {...lobbyChrome} trailing={lobbyTrailing}>
+        <div className="page-host">
+          <VideoAnaliz
+            titleOverride={menuTitle('videoAnaliz')}
+            onClose={() => {
+              setVideoAnalizOpen(false)
               setHome(true)
             }}
           />
