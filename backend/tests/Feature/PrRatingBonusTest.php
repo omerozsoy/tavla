@@ -92,6 +92,35 @@ class PrRatingBonusTest extends TestCase
         $this->assertSame(1540, (int) $w->fresh()->rating); // 1520 + 20, iki değil
     }
 
+    public function test_late_bonus_does_not_inflate_live_rating_when_later_match_exists(): void
+    {
+        // Senaryo: oyuncu PB5'i kazandı (PR geç gelecek), SONRA PB6'yı oynayıp kaybetti -> canlı rating
+        // zaten taşındı. PB5'in bonusu geç gelince canlı rating'i (taşınmış değer) ŞİŞİRMEMELİ.
+        // (2026-11-30 TolgaGÜMÜŞOĞLU regresyonu: 13.5k backfill geç bonusları canlı rating'i 2491->2537.)
+        $w = $this->user('win', 1520);
+        $l = $this->user('lose', 1480);
+        [$wid] = $this->room('PB5', $w, $l, 20, winnerPr: 4.0, loserPr: 9.0); // kazanç maçı (PR hazır)
+
+        // SONRAKİ puanlı maç: kazanan burada kaybetti -> canlı rating 1520 -> 1510 (zincir sonu).
+        $w->forceFill(['rating' => 1510])->save();
+        MatchResult::create([
+            'user_id' => $w->id, 'won' => false, 'rated' => true, 'room_code' => 'PB6',
+            'opponent_rating' => 1480, 'opponent_user_id' => $l->id,
+            'rating_before' => 1520, 'rating_after' => 1510, 'delta' => -10,
+            'match_length' => 3, 'coins_after' => 0, 'gnubg_pr' => 6.0,
+        ]);
+
+        PrRatingBonus::apply('PB5'); // PB5'in bonusu GEÇ geldi
+
+        // Canlı rating zincir sonunda KALIR (1510), geç bonus eklenmez.
+        $this->assertSame(1510, (int) $w->fresh()->rating);
+        // ×2 ödülü yine işaretlenir (rozet + idempotency) ama o maçın rating_after'ı değişmez.
+        $rowW = MatchResult::find($wid);
+        $this->assertSame(20, (int) $rowW->pr_rating_bonus);
+        $this->assertSame(1520, (int) $rowW->rating_after); // zincir bozulmadı
+        $this->assertSame(20, (int) $rowW->delta);
+    }
+
     public function test_waits_until_both_pr_known(): void
     {
         $w = $this->user('win', 1520);
