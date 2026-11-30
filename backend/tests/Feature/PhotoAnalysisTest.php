@@ -245,9 +245,9 @@ class PhotoAnalysisTest extends TestCase
         $this->assertNull(PhotoAnalysis::parseGroundTruth('not json'));
     }
 
-    // Review listesi (resource query) YALNIZ bildirilen + ele-alinmamis kayitlari gosterir; basarili
-    // (bildirilmemis valid+done) VE etiketlenmis (review_status dolu) kayitlar listede YOK.
-    public function test_review_list_only_reported_and_unreviewed(): void
+    // Resource query artik TUM analizleri dondurur (kisit "Gorunum" filtresine tasindi, default=reported;
+    // filtre daraltmasi AdminPhotoAnalysisTest'te). Panel hicbir kaydi SABIT gizlemez.
+    public function test_review_list_query_returns_all(): void
     {
         $reported = PhotoAnalysis::create(['image_path' => 'p/r.jpg', 'status' => 'invalid', 'reported_at' => now()]);
         $successCandidate = PhotoAnalysis::create(['image_path' => 'p/g.jpg', 'status' => 'done', 'valid' => true]); // basarili, bildirilmemis
@@ -256,8 +256,8 @@ class PhotoAnalysisTest extends TestCase
         $ids = PhotoAnalysisResource::getEloquentQuery()->pluck('id')->all();
 
         $this->assertContains($reported->id, $ids);
-        $this->assertNotContains($successCandidate->id, $ids); // basarili resimler listede YOK
-        $this->assertNotContains($alreadyLabeled->id, $ids);   // eğitime hazir listede YOK
+        $this->assertContains($successCandidate->id, $ids);
+        $this->assertContains($alreadyLabeled->id, $ids);
     }
 
     public function test_single_or_missing_die_is_treated_as_cube_decision(): void
