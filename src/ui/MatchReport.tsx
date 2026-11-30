@@ -157,7 +157,7 @@ export default function MatchReport({
   // Hatali kararlar (equity kaybi >= 0.02) — analiz varsayilani bunlar (pul + KÜP dahil)
   const mistakes = log
     .map((e, i) => ({ e, i }))
-    .filter(({ e }) => lossOf(e) >= 0.02 && inScope(e))
+    .filter(({ e }) => lossOf(e) >= 0.02 && inScope(e) && inKind(e))
   const firstAnalyzable = log.findIndex((e) => e.pos && !e.cube)
   const firstMistake = mistakes.find(({ e }) => e.pos)?.i ?? (firstAnalyzable >= 0 ? firstAnalyzable : 0)
   // Detaya girince listenin 1. SATIRINDAN başla. Varsayılan sıralama "En Kötüler" (worstFirst)
@@ -217,7 +217,7 @@ export default function MatchReport({
   // dogru yere otursun); seq yoksa dizideki sira.
   const ordered = log
     .map((e, i) => ({ e, i }))
-    .filter(({ e }) => inScope(e))
+    .filter(({ e }) => inScope(e) && inKind(e))
     .sort((a, b) => (a.e.game ?? 0) - (b.e.game ?? 0) || (a.e.seq ?? a.i) - (b.e.seq ?? b.i))
   // En Kötüler: ÖNCE oyuna göre blokla (1. oyunun en kötüleri, 2. oyununki…), oyun İÇİNDE kayba göre
   // (en ağır üstte). Böylece hata hangi oyunda görülür (kullanıcı isteği) — düz global sıralama değil.
@@ -588,6 +588,30 @@ export default function MatchReport({
                     onClick={() => setWorstFirst(false)}
                   >
                     {t('rep.byOrder')}
+                  </Button>
+                </div>
+                {/* Hata türü: pul (tas) hamleleri ile küp kararlarını ayır (kullanıcı isteği). */}
+                <div className="rep-filter">
+                  <Button
+                    variant={kind === 'all' ? 'secondary' : 'ghost'}
+                    aria-pressed={kind === 'all'}
+                    onClick={() => setKind('all')}
+                  >
+                    {t('rep.kindAll')}
+                  </Button>
+                  <Button
+                    variant={kind === 'checker' ? 'secondary' : 'ghost'}
+                    aria-pressed={kind === 'checker'}
+                    onClick={() => setKind('checker')}
+                  >
+                    {t('rep.kindChecker')}
+                  </Button>
+                  <Button
+                    variant={kind === 'cube' ? 'secondary' : 'ghost'}
+                    aria-pressed={kind === 'cube'}
+                    onClick={() => setKind('cube')}
+                  >
+                    {t('rep.kindCube')}
                   </Button>
                 </div>
                 <div className="analysis-rows">
