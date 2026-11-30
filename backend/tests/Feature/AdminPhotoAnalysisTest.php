@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\PhotoAnalysisResource\Pages\DuzeltPhotoAnalysis;
+use App\Filament\Resources\PhotoAnalysisResource\Pages\ListPhotoAnalyses;
 use App\Models\PhotoAnalysis;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -136,6 +137,21 @@ class AdminPhotoAnalysisTest extends TestCase
         // Yeniden kaydet -> idempotent, çift ödeme YOK.
         $pa->labelCorrected($this->gt());
         $this->assertSame(50 + PhotoAnalysis::REPORT_REWARD, $reporter->refresh()->coins);
+    }
+
+    // Liste varsayılan "Bildirilen (incelenmemiş)" gösterir; "Hepsi" görünümü tüm analizleri getirir.
+    public function test_list_default_shows_reported_all_shows_everything(): void
+    {
+        $reported = PhotoAnalysis::create(['image_path' => 'p/r.jpg', 'status' => 'done', 'reported_at' => now()]);
+        $plain = PhotoAnalysis::create(['image_path' => 'p/p.jpg', 'status' => 'done']); // bildirilmemiş başarılı
+
+        // Varsayılan (filtre değeri reported) -> yalnız bildirilen görünür.
+        Livewire::actingAs($this->admin())->test(ListPhotoAnalyses::class)
+            ->assertCanSeeTableRecords([$reported])
+            ->assertCanNotSeeTableRecords([$plain])
+            // "Hepsi" -> ikisi de görünür.
+            ->filterTable('gorunum', 'all')
+            ->assertCanSeeTableRecords([$reported, $plain]);
     }
 
     // Bildirilmemiş (reported_at null) tarama düzeltmesi ödül vermez.

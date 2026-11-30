@@ -9,6 +9,7 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\URL;
 
 /**
  * "Foto Analizleri": kullanicilarin yukledigi tahta fotograflarinin tanima + gnubg hint kayitlari.
@@ -34,12 +35,12 @@ class PhotoAnalysisResource extends Resource
         return false;
     }
 
-    // Panel YALNIZ kullanicinin "hatali tarama bildir" ile isaretledigi (reported_at) VE henuz ELE
-    // ALINMAMIS (review_status null) kayitlari gosterir. Basarili/bildirilmemis taramalar listede YOK
-    // (kullanici direktifi). Duzeltilenler (labeled) listeden duser -> Egitim Gonderimi tarafina gecer.
+    // Varsayilan gorunum "Bildirilen (incelenmemis)" ama artik TUM analizler erisilebilir: ustteki
+    // "Gorunum" filtresi (bildirilen / basarili / duzeltilmis / hepsi) ile daraltilir. Kisit query'de
+    // SABIT degil, filtrede (default='reported') -> eski davranis korunur, gerekince genisletilir.
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->whereNotNull('reported_at')->whereNull('review_status');
+        return parent::getEloquentQuery();
     }
 
     public static function form(Form $form): Form
@@ -54,6 +55,10 @@ class PhotoAnalysisResource extends Resource
         return $table
             ->defaultSort('reported_at', 'desc')
             ->columns([
+                Tables\Columns\ImageColumn::make('image')->label('Foto')->height(48)->square()
+                    ->getStateUsing(fn (PhotoAnalysis $r) => $r->image_path
+                        ? URL::temporarySignedRoute('admin.photo-analysis.image', now()->addMinutes(30), ['photoAnalysis' => $r->id])
+                        : null),
                 Tables\Columns\TextColumn::make('id')->label('#')->sortable(),
                 Tables\Columns\TextColumn::make('user.nickname')->label('Kullanıcı')->default('—'),
                 Tables\Columns\TextColumn::make('status')->label('Durum')->badge()
@@ -67,6 +72,22 @@ class PhotoAnalysisResource extends Resource
                 Tables\Columns\TextColumn::make('debug.board_conf')->label('Board'),
             ])
             ->filters([
+                // "Gorunum" = kayit kumesi secici. Varsayilan 'reported' eski davranisi birebir korur
+                // (bildirilen + incelenmemis). 'all' hic gizleme yapmaz.
+                Tables\Filters\SelectFilter::make('gorunum')->label('Görünüm')
+                    ->options([
+                        'reported' => 'Bildirilen (incelenmemiş)',
+                        'done' => 'Başarılı analiz',
+                        'labeled' => 'Düzeltilmiş',
+                        'all' => 'Hepsi',
+                    ])
+                    ->default('reported')
+                    ->query(fn (Builder $query, array $data) => match ($data['value'] ?? 'reported') {
+                        'reported' => $query->whereNotNull('reported_at')->whereNull('review_status'),
+                        'done' => $query->where('status', 'done'),
+                        'labeled' => $query->whereNotNull('review_status'),
+                        default => $query,
+                    }),
                 Tables\Filters\SelectFilter::make('status')->label('Durum')
                     ->options(['pending' => 'pending', 'done' => 'done', 'invalid' => 'invalid', 'failed' => 'failed']),
             ])
