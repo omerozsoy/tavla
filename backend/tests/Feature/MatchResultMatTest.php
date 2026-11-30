@@ -115,6 +115,41 @@ class MatchResultMatTest extends TestCase
         $this->assertStringNotContainsString('0 point match', $mat);
     }
 
+    /**
+     * BOUNDED 1-PUANLIK coin maçı (match_length=1, skor 1-0) — ÖLÜ küptür, "1 point match"
+     * serialize edilmeli (money DEĞİL). Eskiden `$matchLen <= 1` clamp'i her 1-puan coin/bet
+     * maçını "0 point match" (canlı küp) yapıp gnubg'ye sahte "katlamadın" hatası uydurtuyordu
+     * (room 788543 raporu: cube_pr 7.76, 2026-11-30).
+     */
+    public function test_bounded_one_point_coin_match_serializes_as_one_point_match(): void
+    {
+        $mr = MatchResult::create([
+            'user_id' => User::factory()->create()->id,
+            'won' => true,
+            'opponent_name' => 'Rakip',
+            'opponent_rating' => 1500,
+            'rating_before' => 1500,
+            'rating_after' => 1510,
+            'delta' => 10,
+            'match_length' => 1,
+            'match_type' => 'coin', // bet_pct yan-bahsi -> match_type='coin' ama maç BOUNDED (1-puan)
+            'score_self' => 1,      // nihai skor match_length'i AŞMAZ -> ölü küp 1-puan maçı
+            'score_opp' => 0,
+            'log' => json_encode([
+                'hc' => 'white',
+                'log' => [
+                    ['player' => 'white', 'notation' => '8/5 6/5', 'dice' => [3, 1], 'seq' => 0],
+                    ['player' => 'black', 'notation' => '24/21 13/11', 'dice' => [3, 2], 'seq' => 0],
+                ],
+            ]),
+        ]);
+
+        $mat = $mr->matText();
+
+        $this->assertStringContainsString('1 point match', $mat);
+        $this->assertStringNotContainsString('0 point match', $mat);
+    }
+
     public function test_mattext_empty_when_no_log(): void
     {
         $mr = MatchResult::create([

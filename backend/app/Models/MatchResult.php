@@ -153,9 +153,15 @@ class MatchResult extends Model
         //      "N point match" kurulursa gnubg MET tablo-DIŞI skorda sentinel equity (99999) -> PR patlar
         //      (MCX6B 2026-11-29). Bu yüzden money ("0 point match") serialize edilmeli.
         // Ayırt edici: nihai skor match_length'i AŞIYOR mu (money) yoksa İÇİNDE mi kalıyor (bounded).
+        //  ⚠ 1-PUANLIK bounded maç (match_length=1, skor<=1) ÖLÜ küptür -> money DEĞİL. Eskiden
+        //    `$matchLen <= 1` CLAMP'li ($matchLen=max(1,len)) değeri match_length=0 (money marker) ile
+        //    1 (gerçek 1-puan maç) ayrımını siliyor, her 1-puan coin/bet maçını "0 point match" yapıp
+        //    gnubg'ye sahte missed-double uydurtuyordu (room 788543 raporu: cube_pr 7.76). Fix: money
+        //    marker'ı HAM length=0 ile ara; 1-puan maç skoru length'i aşmadıkça bounded kalır.
         $isStaked = $this->match_type === 'coin' || (int) ($this->stake ?? 0) > 0;
         $maxScore = max((int) $this->score_self, (int) $this->score_opp);
-        $isMoney = $isStaked && ($matchLen <= 1 || $maxScore > $matchLen);
+        $rawLen = (int) ($this->match_length ?? 1);
+        $isMoney = $isStaked && ($rawLen <= 0 || $maxScore > $matchLen);
 
         $selfName = $this->user?->nickname ?: 'Oyuncu';
         $oppName = $this->opponent_name ?: 'Rakip';
