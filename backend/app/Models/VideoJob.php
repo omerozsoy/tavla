@@ -28,7 +28,7 @@ class VideoJob extends Model
     public const FAILED = 'failed';
 
     protected $fillable = [
-        'user_id', 'title', 'winner', 'loser', 'match_length', 'path', 'frame_path',
+        'user_id', 'title', 'winner', 'loser', 'match_length', 'path', 'frame_path', 'optimized_path',
         'geometry', 'status', 'progress', 'mat_text', 'turns', 'analysis', 'version', 'match_id', 'error',
     ];
 
@@ -50,7 +50,7 @@ class VideoJob extends Model
     protected static function booted(): void
     {
         static::deleting(function (VideoJob $job) {
-            foreach ([$job->path, $job->frame_path] as $rel) {
+            foreach ([$job->path, $job->optimized_path, $job->frame_path] as $rel) {
                 if ($rel && Storage::disk('local')->exists($rel)) {
                     Storage::disk('local')->delete($rel);
                 }

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ProcessVideoJob;
 use App\Models\User;
 use App\Models\VideoJob;
+use App\Support\VideoOptimizer;
 use App\Support\VideoTranscriber;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -24,6 +25,9 @@ class VideoTurnsStorageTest extends TestCase
         $this->mock(VideoTranscriber::class, function ($m) use ($turns) {
             $m->shouldReceive('run')->once()->andReturn($turns);
         });
+        $this->mock(VideoOptimizer::class, function ($m) {
+            $m->shouldReceive('optimize')->andReturnNull();
+        });
 
         $user = User::factory()->create();
         $job = VideoJob::create([
@@ -31,7 +35,7 @@ class VideoTurnsStorageTest extends TestCase
             'geometry' => ['top' => 50], 'status' => VideoJob::QUEUED,
         ]);
 
-        (new ProcessVideoJob($job->id))->handle(app(VideoTranscriber::class));
+        (new ProcessVideoJob($job->id))->handle(app(VideoTranscriber::class), app(VideoOptimizer::class));
 
         $job->refresh();
         $this->assertSame(VideoJob::REVIEW, $job->status);

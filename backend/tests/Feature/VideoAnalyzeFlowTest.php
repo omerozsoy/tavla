@@ -110,22 +110,23 @@ class VideoAnalyzeFlowTest extends TestCase
             ->assertJsonPath('status', VideoJob::READY);
     }
 
-    public function test_analyze_deletes_source_video_on_ready(): void
+    public function test_analyze_does_not_touch_video_files(): void
     {
+        // Video budama artık analyze'da DEĞİL -> ProcessVideoJob transkript sonrası optimize+budar.
+        // analyze yalnız gnubg + READY; optimize kopyaya DOKUNMAZ.
         Storage::fake('local');
-        Storage::disk('local')->put('video-analysis/x.mp4', 'FAKEVIDEO');
+        Storage::disk('local')->put('video-optimized/9.mp4', 'OPTIMIZED');
 
         $this->mock(GnuBgClient::class, function ($m) {
             $m->shouldReceive('reviewMatch')->andReturn(['entries' => [['notation' => '8/5 6/5']]]);
         });
 
         $user = User::factory()->create();
-        $job = $this->reviewJob($user, ['path' => 'video-analysis/x.mp4']);
+        $job = $this->reviewJob($user, ['optimized_path' => 'video-optimized/9.mp4']);
 
         $this->actingAs($user)->postJson("/api/video/{$job->id}/analyze")->assertStatus(200);
 
-        // Analiz başarılı -> ham video (≤500MB) diskte TUTULMAZ (sızıntı önleme).
-        Storage::disk('local')->assertMissing('video-analysis/x.mp4');
+        Storage::disk('local')->assertExists('video-optimized/9.mp4'); // optimize kopya KORUNUR
     }
 
     public function test_other_user_cannot_analyze_or_correct(): void

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ProcessVideoJob;
 use App\Models\User;
 use App\Models\VideoJob;
+use App\Support\VideoOptimizer;
 use App\Support\VideoTranscriber;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -12,6 +13,15 @@ use Tests\TestCase;
 class ProcessVideoJobTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Bu testler optimize'ı umursamaz; ffmpeg koşmasın -> null (orijinal korunur).
+        $this->mock(VideoOptimizer::class, function ($m) {
+            $m->shouldReceive('optimize')->andReturnNull();
+        });
+    }
 
     private function makeJob(array $over = []): VideoJob
     {
@@ -39,7 +49,7 @@ class ProcessVideoJobTest extends TestCase
         });
 
         $job = $this->makeJob();
-        (new ProcessVideoJob($job->id))->handle(app(VideoTranscriber::class));
+        (new ProcessVideoJob($job->id))->handle(app(VideoTranscriber::class), app(VideoOptimizer::class));
 
         $job->refresh();
         $this->assertSame(VideoJob::REVIEW, $job->status);
@@ -54,7 +64,7 @@ class ProcessVideoJobTest extends TestCase
         });
 
         $job = $this->makeJob();
-        (new ProcessVideoJob($job->id))->handle(app(VideoTranscriber::class)); // throw YUTULUR
+        (new ProcessVideoJob($job->id))->handle(app(VideoTranscriber::class), app(VideoOptimizer::class)); // throw YUTULUR
 
         $job->refresh();
         $this->assertSame(VideoJob::FAILED, $job->status);
@@ -69,7 +79,7 @@ class ProcessVideoJobTest extends TestCase
 
         foreach ([VideoJob::REVIEW, VideoJob::READY] as $st) {
             $job = $this->makeJob(['status' => $st, 'mat_text' => 'ONCEKI']);
-            (new ProcessVideoJob($job->id))->handle(app(VideoTranscriber::class));
+            (new ProcessVideoJob($job->id))->handle(app(VideoTranscriber::class), app(VideoOptimizer::class));
             $job->refresh();
             $this->assertSame($st, $job->status);
             $this->assertSame('ONCEKI', $job->mat_text);

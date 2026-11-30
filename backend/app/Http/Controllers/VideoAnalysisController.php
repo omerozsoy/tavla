@@ -152,11 +152,8 @@ class VideoAnalysisController extends Controller
 
         $videoJob->update(['analysis' => $review, 'status' => VideoJob::READY]);
 
-        // Analiz tamam -> ham video (≤500MB) artık gerekmez; diski boşalt (kare REVIEW'da silinir/
-        // satır silininde temizlenir). Transkripsiyon + .mat + analiz zaten kalıcı.
-        if ($videoJob->path && Storage::disk('local')->exists($videoJob->path)) {
-            Storage::disk('local')->delete($videoJob->path);
-        }
+        // NOT: ham video budama artık burada DEĞİL -> ProcessVideoJob transkript sonrası 720p optimize
+        // kopyayı üretip orijinali budar; optimize kopya inceleme oynatıcısı için TUTULUR.
 
         return response()->json(['status' => $videoJob->status, 'analysis' => $review]);
     }

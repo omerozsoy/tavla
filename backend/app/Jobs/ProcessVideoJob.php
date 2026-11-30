@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\VideoJob;
 use App\Support\MatFromLog;
+use App\Support\VideoOptimizer;
 use App\Support\VideoTranscriber;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -29,7 +30,7 @@ class ProcessVideoJob implements ShouldQueue
 
     public function __construct(public int $videoJobId) {}
 
-    public function handle(VideoTranscriber $transcriber): void
+    public function handle(VideoTranscriber $transcriber, VideoOptimizer $optimizer): void
     {
         $job = VideoJob::find($this->videoJobId);
         if (! $job) {
@@ -54,6 +55,14 @@ class ProcessVideoJob implements ShouldQueue
 
             // turns = editörün düzenleyeceği kaynak (zaman damgalı); .mat bundan türetildi.
             $job->update(['turns' => $turns, 'mat_text' => $mat, 'status' => VideoJob::REVIEW, 'progress' => 100]);
+
+            // Ham video (≤500MB) yalnız transkript içindi; inceleme oynatıcısı için 720p web-optimize
+            // kopya üret. Optimize DOĞRULANINCA (yol döndü) ham orijinali buda; başarısızsa orijinal kalır.
+            $opt = $optimizer->optimize(Storage::disk('local')->path($job->path), 'video-optimized/'.$job->id.'.mp4');
+            if ($opt) {
+                $job->update(['optimized_path' => $opt]);
+                Storage::disk('local')->delete($job->path);
+            }
         } catch (\Throwable $e) {
             // Worker exception'ı YUTULUR: iş FAILED işaretlenir, kuyruk retry'ı infra hatalarına bırakılır.
             $job->update(['status' => VideoJob::FAILED, 'error' => mb_substr($e->getMessage(), 0, 500)]);
