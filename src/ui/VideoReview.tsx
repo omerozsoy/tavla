@@ -1,10 +1,16 @@
 import { useMemo, useState } from 'react'
 import type { LogEntry } from './MatchReport'
 import type { VideoTurn } from '../api'
+import Board from './Board'
+import { pipCount } from '../engine/evaluate'
 import { alignTurnsToLog } from './videoReview/align'
 import { groupByGame, editTurn, insertTurn, deleteTurn, swapPlayers } from './videoReview/turnsModel'
 import { riskBand, rowLabel } from './videoReview/rowView'
+import { boardPosForTurn } from './videoReview/boardPos'
 import './VideoReview.css'
+
+const NO_FROMS = new Set<number | 'bar'>()
+const NO_TARGETS = new Set<number | 'off'>()
 
 type Props = {
   jobId: number
@@ -24,6 +30,7 @@ export default function VideoReview({ jobId, turns: initial, log, names, matchLe
 
   const aligned = useMemo(() => alignTurnsToLog(turns, log), [turns, log])
   const groups = useMemo(() => groupByGame(turns), [turns])
+  const boardPos = useMemo(() => boardPosForTurn(turns, log, sel), [turns, log, sel])
   const nameW = names?.[0] || 'Beyaz'
   const nameB = names?.[1] || 'Siyah'
 
@@ -92,9 +99,27 @@ export default function VideoReview({ jobId, turns: initial, log, names, matchLe
           <div className="vr-video-ph">Video (Task 6)</div>
         </div>
 
-        {/* SAĞ: tahta (Task 5) */}
+        {/* SAĞ: seçili hamlenin tahtası (salt-gösterim) */}
         <div className="vr-board">
-          <div className="vr-board-ph">Tahta (Task 5)</div>
+          {boardPos ? (
+            <div className="vr-board-wrap">
+              <Board
+                state={boardPos}
+                selectableFroms={NO_FROMS}
+                targets={NO_TARGETS}
+                selectedFrom={null}
+                onSelectFrom={() => {}}
+                onSelectTarget={() => {}}
+                onDragFrom={() => {}}
+                pipTop={pipCount(boardPos, 'black')}
+                pipBottom={pipCount(boardPos, 'white')}
+                cube={{ value: 1, owner: null }}
+              />
+              <button type="button" className="vr-endpos" onClick={() => setSel(turns.length - 1)}>End Position</button>
+            </div>
+          ) : (
+            <div className="vr-board-ph">Bu hamle için pozisyon yok</div>
+          )}
         </div>
       </div>
     </div>
