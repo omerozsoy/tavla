@@ -114,3 +114,13 @@
 .va-badge--processing { background: #fdebd0; color: #a15c00; }
 .va-badge--review { background: #e7e0fa; color: #5b3fa8; }
 .va-badge--failed { background: #fadbd8; color: #c0392b; }
+
+.va-link {
+  background: none;
+  border: none;
+  color: var(--va-brand);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0;
+}
+.va-link:disabled { opacity: 0.5; cursor: not-allowed; }

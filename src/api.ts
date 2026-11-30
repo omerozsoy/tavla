@@ -421,6 +421,8 @@ export interface VideoJobDetail {
   progress: number
   match_id: number | null
   mat_text: string | null
+  analysis: MatReview | null
+  version: number
   error: string | null
 }
 
@@ -485,6 +487,19 @@ export async function videoFrameBlob(id: number): Promise<string> {
   })
   if (!res.ok) throw new ApiError(res.status, 'Kare alınamadı')
   return URL.createObjectURL(await res.blob())
+}
+
+/** .mat'i gnubg ile analiz et -> hint sakla + READY. Dönen analysis = MatReview şekli. */
+export async function videoAnalyze(id: number): Promise<{ status: VideoStatus; analysis: MatReview }> {
+  return req(`/video/${id}/analyze`, { method: 'POST' })
+}
+
+/** İnceleme düzeltmesi: düzeltilmiş kompakt turlar -> .mat yeniden + sürüm +1 + yeniden analiz. */
+export async function videoCorrect(
+  id: number,
+  turns: Array<{ p: string; d?: string; m?: string; k?: string; s?: number }>,
+): Promise<{ status: VideoStatus; analysis: MatReview }> {
+  return req(`/video/${id}/correct`, { method: 'POST', body: JSON.stringify({ turns }) })
 }
 
 export async function register(

@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Jobs\ProcessVideoJob;
 use App\Models\VideoJob;
+use App\Services\GnuBg\GnuBgClient;
+use App\Support\MatFromLog;
 use App\Support\VideoFrame;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -68,7 +70,7 @@ class VideoAnalysisController extends Controller
         $this->authorizeOwner($request, $videoJob);
 
         return response()->json($videoJob->only([
-            'id', 'title', 'match_length', 'status', 'progress', 'match_id', 'mat_text', 'error',
+            'id', 'title', 'match_length', 'status', 'progress', 'match_id', 'mat_text', 'analysis', 'version', 'error',
         ]));
     }
 
@@ -91,6 +93,54 @@ class VideoAnalysisController extends Controller
         ProcessVideoJob::dispatch($videoJob->id)->onQueue('video');
 
         return response()->json(['status' => $videoJob->status]);
+    }
+
+    /** .mat'i gnubg ile analiz et -> hint sakla + READY (düzelt-döngüsünün "incele" tarafı). */
+    public function analyze(Request $request, VideoJob $videoJob, GnuBgClient $gnubg)
+    {
+        $this->authorizeOwner($request, $videoJob);
+        abort_if(blank($videoJob->mat_text), 422, 'Analiz edilecek .mat yok.');
+
+        return $this->analyzeNow($videoJob, $gnubg);
+    }
+
+    /** İnceleme düzeltmesi: düzeltilmiş turlar -> .mat yeniden üret -> sürüm +1 -> yeniden analiz. */
+    public function correct(Request $request, VideoJob $videoJob, GnuBgClient $gnubg)
+    {
+        $this->authorizeOwner($request, $videoJob);
+        $data = $request->validate([
+            'turns' => ['required', 'array', 'min:1'],
+        ]);
+
+        $mat = MatFromLog::build($data['turns'], [
+            'matchLength' => (int) $videoJob->match_length,
+            'whiteName' => $videoJob->winner ?: 'Beyaz',
+            'blackName' => $videoJob->loser ?: 'Siyah',
+        ]);
+
+        $videoJob->update([
+            'mat_text' => $mat,
+            'analysis' => null,
+            'status' => VideoJob::REVIEW,
+            'version' => (int) $videoJob->version + 1,
+        ]);
+
+        return $this->analyzeNow($videoJob, $gnubg);
+    }
+
+    /** gnubg reviewMatch -> başarılıysa hint sakla + READY; degrade ise SAHTE yazmadan 503 (geçici). */
+    private function analyzeNow(VideoJob $videoJob, GnuBgClient $gnubg)
+    {
+        $review = $gnubg->reviewMatch((string) $videoJob->mat_text, 2);
+
+        // gnubg düşük/erişilemez -> sahte 0.0 YAZMA (backend kuralı); REVIEW kalsın, çağıran sonra dener.
+        if (! is_array($review) || ($review['ok'] ?? true) === false || empty($review)) {
+            return response()->json(['error' => 'analysis-unavailable'], 503);
+        }
+
+        $videoJob->update(['analysis' => $review, 'status' => VideoJob::READY]);
+
+        return response()->json(['status' => $videoJob->status, 'analysis' => $review]);
     }
 
     /** Sadece kendi kaydına erişim (başka hesabın işine 403). */

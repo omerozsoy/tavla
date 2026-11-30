@@ -1,16 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import GeometryAligner, { type Geometry } from './GeometryAligner'
+import MatReview, { computeSummary, type MatSummary } from './MatReview'
+import type { LogEntry } from './MatchReport'
 import {
   videoUpload,
   videoGeometry,
   videoStatus,
   videoList,
   videoFrameBlob,
+  videoAnalyze,
   type VideoStatus,
   type VideoJobRow,
   type VideoUploadMeta,
+  type MatReview as MatReviewResp,
 } from '../api'
 import './VideoAnaliz.css'
+
+// İnceleme (hint-by-hint) MatReview durumu — cached analysis varsa onu, yoksa analyze çağır.
+type ReviewState = {
+  log: LogEntry[]
+  names: string[] | null
+  matchLength: number | null
+  summary: MatSummary | null
+}
 
 // --- Saf karar mantığı (test edilir; React glue aşağıda) ---
 
@@ -46,6 +58,42 @@ type Tab = 'tekli' | 'toplu' | 'gecmis'
 
 export default function VideoAnaliz({ titleOverride, onClose }: { titleOverride?: string; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('tekli')
+  const [review, setReview] = useState<ReviewState | null>(null)
+  const [reviewing, setReviewing] = useState(false)
+  const [reviewErr, setReviewErr] = useState<string | null>(null)
+
+  // İncele: cached analysis (READY) varsa onu, yoksa analyze (REVIEW ilk kez) -> MatReview'a besle.
+  const openReview = useCallback(async (id: number) => {
+    setReviewing(true); setReviewErr(null)
+    try {
+      const d = await videoStatus(id)
+      const a: MatReviewResp = d.analysis?.ok ? d.analysis : (await videoAnalyze(id)).analysis
+      if (!a?.ok || !Array.isArray(a.log) || a.log.length === 0) throw new Error('Analiz alınamadı')
+      setReview({
+        log: a.log,
+        names: a.names ?? null,
+        matchLength: a.matchLength ?? d.match_length ?? null,
+        summary: computeSummary(a.log, a.names ?? null, 0),
+      })
+    } catch (e) {
+      setReviewErr(e instanceof Error ? e.message : 'Analiz başarısız (gnubg geçici olabilir, tekrar dene)')
+    } finally {
+      setReviewing(false)
+    }
+  }, [])
+
+  if (review) {
+    return (
+      <MatReview
+        log={review.log}
+        names={review.names}
+        matchLength={review.matchLength}
+        summary={review.summary}
+        onClose={() => setReview(null)}
+      />
+    )
+  }
+
   return (
     <div className="va">
       <div className="va-head">
@@ -66,14 +114,15 @@ export default function VideoAnaliz({ titleOverride, onClose }: { titleOverride?
           </button>
         ))}
       </div>
-      {tab === 'tekli' && <TekliTab />}
+      {reviewErr && <p className="va-err">{reviewErr}</p>}
+      {tab === 'tekli' && <TekliTab onReview={openReview} reviewing={reviewing} />}
       {tab === 'toplu' && <TopluTab />}
-      {tab === 'gecmis' && <GecmisTab />}
+      {tab === 'gecmis' && <GecmisTab onReview={openReview} reviewing={reviewing} />}
     </div>
   )
 }
 
-function TekliTab() {
+function TekliTab({ onReview, reviewing }: { onReview: (id: number) => void; reviewing: boolean }) {
   const [file, setFile] = useState<File | null>(null)
   const [matchLength, setMatchLength] = useState<number | null>(null)
   const [title, setTitle] = useState('')
@@ -146,10 +195,16 @@ function TekliTab() {
   }
 
   if (job) {
+    const canReview = job.status === 'review' || job.status === 'ready'
     return (
       <div className="va-pane">
         <p className="va-status">{statusLabel(job.status, job.progress)}</p>
         {err && <p className="va-err">{err}</p>}
+        {canReview && (
+          <button type="button" className="va-primary" disabled={reviewing} onClick={() => onReview(job.id)}>
+            {reviewing ? 'Analiz ediliyor…' : 'İncele'}
+          </button>
+        )}
         <button type="button" className="va-ghost" onClick={() => { setJob(null); setFile(null); setGeom(null); setFrameUrl(null) }}>
           Yeni video
         </button>
@@ -226,7 +281,7 @@ function TopluTab() {
   )
 }
 
-function GecmisTab() {
+function GecmisTab({ onReview, reviewing }: { onReview: (id: number) => void; reviewing: boolean }) {
   const [jobs, setJobs] = useState<VideoJobRow[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -248,7 +303,7 @@ function GecmisTab() {
   return (
     <div className="va-pane">
       <table className="va-table">
-        <thead><tr><th>Ad</th><th>Oyuncular</th><th>Uzunluk</th><th>Tarih</th><th>Durum</th></tr></thead>
+        <thead><tr><th>Ad</th><th>Oyuncular</th><th>Uzunluk</th><th>Tarih</th><th>Durum</th><th></th></tr></thead>
         <tbody>
           {jobs.map((j) => (
             <tr key={j.id}>
@@ -257,6 +312,11 @@ function GecmisTab() {
               <td>{j.match_length}</td>
               <td>{new Date(j.created_at).toLocaleDateString('tr-TR')}</td>
               <td><span className={`va-badge va-badge--${j.status}`}>{statusLabel(j.status, j.progress)}</span></td>
+              <td>
+                {(j.status === 'review' || j.status === 'ready') && (
+                  <button type="button" className="va-link" disabled={reviewing} onClick={() => onReview(j.id)}>İncele</button>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

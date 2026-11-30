@@ -13,22 +13,30 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class VideoJob extends Model
 {
     public const UPLOADED = 'uploaded';
+
     public const FITTED = 'fitted';
+
     public const QUEUED = 'queued';
+
     public const PROCESSING = 'processing';
+
     public const REVIEW = 'review';
+
     public const READY = 'ready';
+
     public const FAILED = 'failed';
 
     protected $fillable = [
         'user_id', 'title', 'winner', 'loser', 'match_length', 'path', 'frame_path',
-        'geometry', 'status', 'progress', 'mat_text', 'match_id', 'error',
+        'geometry', 'status', 'progress', 'mat_text', 'analysis', 'version', 'match_id', 'error',
     ];
 
     protected $casts = [
         'geometry' => 'array',
+        'analysis' => 'array',
         'match_length' => 'integer',
         'progress' => 'integer',
+        'version' => 'integer',
     ];
 
     protected $attributes = [

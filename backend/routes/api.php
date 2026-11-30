@@ -290,6 +290,10 @@ Route::middleware(['auth:sanctum', EnsureActiveAccount::class])->group(function 
     Route::get('/video/{videoJob}/frame', [VideoAnalysisController::class, 'frame']);
     Route::post('/video/{videoJob}/geometry', [VideoAnalysisController::class, 'geometry'])
         ->middleware('throttle:30,1,video-geometry');
+    Route::post('/video/{videoJob}/analyze', [VideoAnalysisController::class, 'analyze'])
+        ->middleware('throttle:30,1,video-analyze');
+    Route::post('/video/{videoJob}/correct', [VideoAnalysisController::class, 'correct'])
+        ->middleware('throttle:30,1,video-correct');
     // Kullanici ayarlari (kup deger/sahip + mac uzunluk/skor/crawford) -> ayni konum gnubg'ye yeniden
     Route::post('/photo-analysis/{photoAnalysis}/settings', [PhotoAnalysisController::class, 'settings'])
         ->middleware('throttle:30,1,photo-settings');
