@@ -81,6 +81,10 @@ class DuzeltPhotoAnalysis extends Page
                 'value' => (int) ($pos['cube']['value'] ?? 1),
                 'owner' => in_array($pos['cube']['owner'] ?? null, ['white', 'black'], true) ? $pos['cube']['owner'] : null,
             ],
+            // Cekilmis (teklif edilen) kup: ortada ama bir oyuncu CEKTI (henuz al/pas verilmemis).
+            'cube_offer' => in_array($pos['cube_offer']['by'] ?? null, ['white', 'black'], true)
+                ? ['by' => $pos['cube_offer']['by'], 'value' => (int) ($pos['cube_offer']['value'] ?? 2)]
+                : null,
         ]);
 
         Notification::make()->success()->title('Kaydedildi — eğitime hazır (+'.PhotoAnalysis::REPORT_REWARD.' coin bildirene)')->send();
@@ -116,6 +120,9 @@ class DuzeltPhotoAnalysis extends Page
                 'value' => (int) ($p['cube']['value'] ?? 1),
                 'owner' => in_array($p['cube']['owner'] ?? null, ['white', 'black'], true) ? $p['cube']['owner'] : null,
             ],
+            'cube_offer' => in_array($p['cube_offer']['by'] ?? null, ['white', 'black'], true)
+                ? ['by' => $p['cube_offer']['by'], 'value' => (int) ($p['cube_offer']['value'] ?? 2)]
+                : null,
         ];
     }
 }

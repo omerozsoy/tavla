@@ -120,6 +120,33 @@ class AdminPhotoAnalysisTest extends TestCase
         $this->assertNull($pa->review_status);
     }
 
+    // Çekilmiş (teklif) küp: "Beyaz/Siyah çekti" -> ground_truth'a cube_offer olarak yazılır.
+    public function test_duzelt_page_save_cube_offer(): void
+    {
+        $pos = ['points' => array_fill(0, 24, 0), 'bar' => ['white' => 0, 'black' => 0], 'turn' => 'white', 'dice' => [], 'cube' => ['value' => 1, 'owner' => null]];
+        $pa = PhotoAnalysis::create(['image_path' => 'p/a.jpg', 'status' => 'done', 'reported_at' => now()]);
+
+        $edited = $pos;
+        $edited['cube_offer'] = ['by' => 'black', 'value' => 4]; // rakip (siyah) 4'e çekti
+
+        Livewire::actingAs($this->admin())->test(DuzeltPhotoAnalysis::class, ['record' => $pa->id])
+            ->set('pos', $edited)->call('save')->assertHasNoErrors();
+
+        $this->assertSame(['by' => 'black', 'value' => 4], $pa->refresh()->ground_truth['cube_offer']);
+    }
+
+    // Teklif yoksa cube_offer null kalır (eski kayıtlar bozulmaz).
+    public function test_duzelt_page_save_no_offer_is_null(): void
+    {
+        $pos = ['points' => array_fill(0, 24, 0), 'bar' => ['white' => 0, 'black' => 0], 'turn' => 'white', 'dice' => [], 'cube' => ['value' => 2, 'owner' => 'white']];
+        $pa = PhotoAnalysis::create(['image_path' => 'p/a.jpg', 'status' => 'done', 'reported_at' => now()]);
+
+        Livewire::actingAs($this->admin())->test(DuzeltPhotoAnalysis::class, ['record' => $pa->id])
+            ->set('pos', $pos)->call('save')->assertHasNoErrors();
+
+        $this->assertNull($pa->refresh()->ground_truth['cube_offer']);
+    }
+
     private function gt(): array
     {
         return ['points' => array_fill(0, 24, 0), 'bar' => ['white' => 0, 'black' => 0], 'turn' => 'white', 'dice' => [2, 6], 'cube' => ['value' => 1, 'owner' => null]];

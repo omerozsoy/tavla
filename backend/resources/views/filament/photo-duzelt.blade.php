@@ -94,10 +94,32 @@
             this.$wire.set('photographerDark', this.mineDark, false)
             this.sync()
         },
-        // Küp yok = tavlada küp açılmamış (değer 1, ortada). Recognition zarı küp sandıysa bununla temizle.
-        setCubeNone(none) {
-            if (none) this.pos.cube = { value: 1, owner: null }
-            else this.pos.cube = { value: Math.max(2, Number(this.pos.cube.value) || 2), owner: this.pos.cube.owner || 'white' }
+        // KÜP (son-kullanıcı ekranıyla AYNI): değer + renge göre konum/çeken. Fiziksel renk -> motor
+        // oyuncusu: açık pullar mineDark ise RAKİP (board swap). light===!mineDark -> açık=motor-white.
+        cubeEngine(light) { return light === !this.mineDark ? 'white' : 'black' },
+        own(light) { return this.cubeEngine(light) === 'white' ? 'mine' : 'opp' },
+        off(light) { return this.cubeEngine(light) === 'white' ? 'offer_me' : 'offer_opp' },
+        cubeVal() { return this.pos.cube_offer ? (Number(this.pos.cube_offer.value) || 2) : (Number(this.pos.cube && this.pos.cube.value) || 1) },
+        cubeMode() {
+            if (this.pos.cube_offer) return this.pos.cube_offer.by === 'white' ? 'offer_me' : 'offer_opp'
+            const o = this.pos.cube && this.pos.cube.owner
+            return !o ? 'center' : (o === 'white' ? 'mine' : 'opp')
+        },
+        setCubeValue(v) {
+            v = Number(v)
+            if (v === 1) { this.pos.cube = { value: 1, owner: null }; this.pos.cube_offer = null }
+            else if (this.pos.cube_offer) this.pos.cube_offer.value = v
+            else this.pos.cube = { value: v, owner: (this.pos.cube && this.pos.cube.owner) || 'white' }
+            this.sync()
+        },
+        // Ortada=açılmamış; Beyaz'da/Siyah'da=sahip (kabul edilmiş); Beyaz/Siyah çekti=çekilmiş (teklif, ortada).
+        setCubeMode(mode) {
+            const v = Math.max(2, this.cubeVal() || 2)
+            if (mode === 'center') { this.pos.cube = { value: 1, owner: null }; this.pos.cube_offer = null }
+            else if (mode === 'mine') { this.pos.cube = { value: v, owner: 'white' }; this.pos.cube_offer = null }
+            else if (mode === 'opp') { this.pos.cube = { value: v, owner: 'black' }; this.pos.cube_offer = null }
+            else if (mode === 'offer_me') { this.pos.cube_offer = { by: 'white', value: v }; this.pos.cube = { value: 1, owner: null } }
+            else { this.pos.cube_offer = { by: 'black', value: v }; this.pos.cube = { value: 1, owner: null } }
             this.sync()
         },
         // Düzeltilmiş konumu Livewire $pos'una deferred yaz (Kaydet action commit'inde uçar).
@@ -225,20 +247,21 @@
                     </div>
                 </div>
 
-                <div class="fd-ctl">
-                    <span class="fd-label">Küp <span style="text-transform:none;font-weight:500">(zar sanılmışsa "yok" işaretle)</span></span>
-                    <label class="fd-row" style="gap:7px;cursor:pointer;font-size:13px">
-                        <input type="checkbox" :checked="Number(pos.cube.value)===1" @change="setCubeNone($event.target.checked)" style="width:16px;height:16px;accent-color:#16a34a"/>
-                        Küp yok (ortada / açılmamış)
-                    </label>
-                    <div class="fd-row" style="gap:8px" x-show="Number(pos.cube.value)!==1" x-cloak>
-                        <select class="fd-select" x-model.number="pos.cube.value" @change="sync()">
-                            @foreach ([2, 4, 8, 16, 32, 64] as $v)<option value="{{ $v }}">{{ $v }}</option>@endforeach
-                        </select>
-                        <select class="fd-select" x-model="pos.cube.owner" @change="sync()">
-                            <option value="white">sen</option>
-                            <option value="black">rakip</option>
-                        </select>
+                <div class="fd-ctl" style="grid-column:1/-1">
+                    <span class="fd-label">Küp <span style="text-transform:none;font-weight:500">(değer + kimde / kim çekti — renge göre)</span></span>
+                    {{-- Değer: 1 = ortada / açılmamış (zar sanılmışsa 1 seç) --}}
+                    <div class="fd-row" style="gap:6px">
+                        <template x-for="v in [1,2,4,8,16,32,64]" :key="v">
+                            <button type="button" class="fd-chip" :class="cubeVal()===v && 'on'" @click="setCubeValue(v)" x-text="v" style="min-width:40px;justify-content:center"></button>
+                        </template>
+                    </div>
+                    {{-- Konum (kabul edilmiş) + Çeken (teklif). Renk = fotoğraftaki fiziksel pul rengi. --}}
+                    <div class="fd-row" style="gap:6px">
+                        <button type="button" class="fd-chip" :class="cubeMode()==='center' && 'on'" @click="setCubeMode('center')">Ortada</button>
+                        <button type="button" class="fd-chip" :class="cubeMode()===own(true) && 'on'" @click="setCubeMode(own(true))"><span class="fd-sw" style="background:#f3eee1"></span> Beyaz'da</button>
+                        <button type="button" class="fd-chip" :class="cubeMode()===own(false) && 'on'" @click="setCubeMode(own(false))"><span class="fd-sw" style="background:#b5423a"></span> Siyah'da</button>
+                        <button type="button" class="fd-chip" :class="cubeMode()===off(true) && 'on'" @click="setCubeMode(off(true))"><span class="fd-sw" style="background:#f3eee1"></span> Beyaz çekti</button>
+                        <button type="button" class="fd-chip" :class="cubeMode()===off(false) && 'on'" @click="setCubeMode(off(false))"><span class="fd-sw" style="background:#b5423a"></span> Siyah çekti</button>
                     </div>
                 </div>
             </div>
