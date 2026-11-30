@@ -39,6 +39,14 @@ Schedule::command('gamelogs:prune --days=90')
     ->name('prune-game-logs')
     ->withoutOverlapping(10);
 
+// VİDEO DOSYA BUDAMA: eski (retention, vars. 30g) terminal video işlerinin ağır dosyalarını
+// (optimize video + kare) sil -> disk şişmesin. DB satırı + .mat + analiz + turns KORUNUR
+// (editör "video süresi doldu" gösterir). In-flight işlere dokunmaz. Idempotent.
+Schedule::command('tavla:video-prune')
+    ->dailyAt('04:40')
+    ->name('prune-video-files')
+    ->withoutOverlapping(10);
+
 // room_commands budama: idempotency/versiyon defteri yalnız CANLI oyunda gerekir; maç bitince
 // ölü ağırlıktır (211k satıra kadar şişip DB sıcak setini büyütmüştü). Bitmiş+2 günden eski
 // odaların komutlarını her gün sil (aktif odalar korunur; analizi ETKİLEMEZ -> match_moves ayrı).
