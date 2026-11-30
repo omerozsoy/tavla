@@ -392,6 +392,19 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
   const myWin = evalv && evalv.length >= 5 ? (myView ? 1 - evalv[0] : evalv[0]) : null
   const myGammon = evalv && evalv.length >= 5 ? (myView ? evalv[3] : evalv[1]) : null
   const done = result?.status === 'done' && result.valid && (cands.length > 0 || !!cube?.proper || cantDouble)
+  // Toplama (ev) yonu: tahta yorumunu cevirir. Analiz ONCESI cekim alaninda, SONRASI duzeltme bolumunde
+  // (diger duzelticilerle ayni yerde) gosterilir. Degisince ayni foto yeni yorumla yeniden analiz edilir.
+  const homeToggle = (
+    <div className="photo-home" role="group" aria-label={t('photo.home')}>
+      {/* u-turn-left 90 SOLA = saga toplaniyor (varsayilan); u-turn-right 90 SAGA = sola toplaniyor */}
+      <button type="button" className={!homeLeft ? 'on' : ''} aria-pressed={!homeLeft} onClick={() => chooseHome(false)} disabled={busy || cubeBusy}>
+        <Icon name="u-turn-left" size={18} className="photo-home-ico rot-l" /> {t('photo.homeRight')}
+      </button>
+      <button type="button" className={homeLeft ? 'on' : ''} aria-pressed={homeLeft} onClick={() => chooseHome(true)} disabled={busy || cubeBusy}>
+        <Icon name="u-turn-right" size={18} className="photo-home-ico rot-r" /> {t('photo.homeLeft')}
+      </button>
+    </div>
+  )
 
   return (
     <div className={`photo-page${done ? ' has-result' : ''}`}>
@@ -480,16 +493,8 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
           </Button>
         </div>
 
-        <div className="photo-home" role="group" aria-label={t('photo.home')}>
-          {/* Kullanici istegi: u-turn-left 90 derece SOLA = saga toplaniyor (varsayilan);
-              u-turn-right 90 derece SAGA = sola toplaniyor */}
-          <button type="button" className={!homeLeft ? 'on' : ''} aria-pressed={!homeLeft} onClick={() => chooseHome(false)} disabled={busy}>
-            <Icon name="u-turn-left" size={18} className="photo-home-ico rot-l" /> {t('photo.homeRight')}
-          </button>
-          <button type="button" className={homeLeft ? 'on' : ''} aria-pressed={homeLeft} onClick={() => chooseHome(true)} disabled={busy}>
-            <Icon name="u-turn-right" size={18} className="photo-home-ico rot-r" /> {t('photo.homeLeft')}
-          </button>
-        </div>
+        {/* Analiz oncesi burada; sonrasi duzeltme bolumune tasinir (diger duzelticilerle ayni yerde). */}
+        {!done && homeToggle}
 
         <Button className="photo-analyze-btn" onClick={() => analyze()} disabled={busy || !file}>
           {busy ? <span className="btn-spinner" aria-hidden="true" /> : <Icon name="search" size={16} />}
@@ -723,6 +728,13 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
               </div>
               <section className="photo-settings">
                 <div className="photo-settings-title">{t('photo.settingsTitle')}</div>
+              {/* Toplama yonu: yonelim yanlis okunduysa buradan cevrilir (tum analizi etkiler). */}
+              <div className={`photo-cubectl${busy || cubeBusy ? ' busy' : ''}`}>
+                <div className="photo-cubectl-row">
+                  <span className="photo-cubectl-label">{t('photo.home')}</span>
+                  {homeToggle}
+                </div>
+              </div>
               <div className={`photo-matchctl${cubeBusy ? ' busy' : ''}`}>
                 <label>
                   {t('photo.match')}{' '}
