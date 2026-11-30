@@ -25,7 +25,7 @@ class VideoUploadTest extends TestCase
     {
         Storage::fake('local');
         $this->fakeFrame();
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
 
         $res = $this->actingAs($user)->postJson('/api/video/upload', [
             'match_length' => 7,
@@ -46,7 +46,7 @@ class VideoUploadTest extends TestCase
     {
         Storage::fake('local');
         $this->fakeFrame();
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
 
         foreach ([8, 0, 27] as $bad) {
             $this->actingAs($user)->postJson('/api/video/upload', [
@@ -58,7 +58,7 @@ class VideoUploadTest extends TestCase
 
     public function test_rejects_missing_file_and_wrong_type(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $this->actingAs($user)->postJson('/api/video/upload', ['match_length' => 7])
             ->assertStatus(422);
         $this->actingAs($user)->postJson('/api/video/upload', [

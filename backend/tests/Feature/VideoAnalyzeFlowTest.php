@@ -33,7 +33,7 @@ class VideoAnalyzeFlowTest extends TestCase
                 ->andReturn(['entries' => [['notation' => '8/5 6/5', 'loss' => 0.12]]]);
         });
 
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $job = $this->reviewJob($user);
 
         $this->actingAs($user)
@@ -53,7 +53,7 @@ class VideoAnalyzeFlowTest extends TestCase
             $m->shouldReceive('reviewMatch')->andReturn(['ok' => false, 'error' => 'heavy-unavailable']);
         });
 
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $job = $this->reviewJob($user);
 
         $this->actingAs($user)
@@ -72,7 +72,7 @@ class VideoAnalyzeFlowTest extends TestCase
                 ->andReturn(['entries' => [['notation' => '24/18 13/9', 'loss' => 0.0]]]);
         });
 
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $job = $this->reviewJob($user, ['mat_text' => 'ESKI', 'status' => VideoJob::READY]);
 
         $turns = [
@@ -98,7 +98,7 @@ class VideoAnalyzeFlowTest extends TestCase
             $m->shouldReceive('reviewMatch')->never(); // cached -> gnubg koşmaz
         });
 
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $job = $this->reviewJob($user, [
             'status' => VideoJob::READY,
             'analysis' => ['entries' => [['notation' => '8/5 6/5']]],
@@ -121,7 +121,7 @@ class VideoAnalyzeFlowTest extends TestCase
             $m->shouldReceive('reviewMatch')->andReturn(['entries' => [['notation' => '8/5 6/5']]]);
         });
 
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $job = $this->reviewJob($user, ['optimized_path' => 'video-optimized/9.mp4']);
 
         $this->actingAs($user)->postJson("/api/video/{$job->id}/analyze")->assertStatus(200);
@@ -131,8 +131,8 @@ class VideoAnalyzeFlowTest extends TestCase
 
     public function test_other_user_cannot_analyze_or_correct(): void
     {
-        $owner = User::factory()->create();
-        $other = User::factory()->create();
+        $owner = User::factory()->create(['is_admin' => true]);
+        $other = User::factory()->create(['is_admin' => true]);
         $job = $this->reviewJob($owner);
 
         $this->actingAs($other)->postJson("/api/video/{$job->id}/analyze")->assertStatus(403);

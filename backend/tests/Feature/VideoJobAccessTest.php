@@ -16,7 +16,7 @@ class VideoJobAccessTest extends TestCase
     public function test_owner_saves_geometry_and_dispatches(): void
     {
         Queue::fake();
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $job = VideoJob::create(['user_id' => $user->id, 'match_length' => 7, 'path' => 'x.mp4']);
 
         $this->actingAs($user)
@@ -31,8 +31,8 @@ class VideoJobAccessTest extends TestCase
 
     public function test_other_user_forbidden(): void
     {
-        $owner = User::factory()->create();
-        $other = User::factory()->create();
+        $owner = User::factory()->create(['is_admin' => true]);
+        $other = User::factory()->create(['is_admin' => true]);
         $job = VideoJob::create(['user_id' => $owner->id, 'match_length' => 7, 'path' => 'x.mp4']);
 
         $this->actingAs($other)->getJson("/api/video/{$job->id}")->assertStatus(403);
@@ -42,8 +42,8 @@ class VideoJobAccessTest extends TestCase
 
     public function test_index_only_own(): void
     {
-        $a = User::factory()->create();
-        $b = User::factory()->create();
+        $a = User::factory()->create(['is_admin' => true]);
+        $b = User::factory()->create(['is_admin' => true]);
         VideoJob::create(['user_id' => $a->id, 'match_length' => 7, 'path' => 'a.mp4']);
         VideoJob::create(['user_id' => $b->id, 'match_length' => 5, 'path' => 'b.mp4']);
 
@@ -53,7 +53,7 @@ class VideoJobAccessTest extends TestCase
     public function test_geometry_rejected_when_already_in_flight(): void
     {
         Queue::fake();
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $job = VideoJob::create(['user_id' => $user->id, 'match_length' => 7, 'path' => 'x.mp4', 'status' => VideoJob::QUEUED]);
 
         $this->actingAs($user)
@@ -66,7 +66,7 @@ class VideoJobAccessTest extends TestCase
     public function test_geometry_allows_retry_from_failed(): void
     {
         Queue::fake();
-        $user = User::factory()->create();
+        $user = User::factory()->create(['is_admin' => true]);
         $job = VideoJob::create(['user_id' => $user->id, 'match_length' => 7, 'path' => 'x.mp4', 'status' => VideoJob::FAILED]);
 
         $this->actingAs($user)

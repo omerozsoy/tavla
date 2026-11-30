@@ -27,8 +27,8 @@ class VideoMediaStreamTest extends TestCase
 
     public function test_media_url_requires_owner(): void
     {
-        $owner = User::factory()->create();
-        $other = User::factory()->create();
+        $owner = User::factory()->create(['is_admin' => true]);
+        $other = User::factory()->create(['is_admin' => true]);
         $job = $this->jobWithVideo($owner);
 
         $this->actingAs($other)->getJson("/api/video/{$job->id}/media-url")->assertStatus(403);
@@ -37,7 +37,7 @@ class VideoMediaStreamTest extends TestCase
     public function test_signed_media_serves_range(): void
     {
         Storage::fake('local');
-        $owner = User::factory()->create();
+        $owner = User::factory()->create(['is_admin' => true]);
         $job = $this->jobWithVideo($owner, str_repeat('A', 500));
 
         $url = $this->actingAs($owner)->getJson("/api/video/{$job->id}/media-url")
@@ -52,7 +52,7 @@ class VideoMediaStreamTest extends TestCase
 
     public function test_unsigned_media_rejected(): void
     {
-        $owner = User::factory()->create();
+        $owner = User::factory()->create(['is_admin' => true]);
         $job = $this->jobWithVideo($owner);
 
         $this->get("/api/video/{$job->id}/media")->assertStatus(403); // imza yok
