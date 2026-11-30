@@ -428,6 +428,14 @@ export interface VideoJobRow {
   created_at: string
 }
 
+/** Düzenlenebilir kaynak tur (editör): p=W/B, d=zar ("31"), m=notasyon, t=saniye zaman damgası. */
+export interface VideoTurn {
+  p: string
+  d?: string
+  m?: string
+  t?: number
+}
+
 export interface VideoJobDetail {
   id: number
   title: string | null
@@ -436,6 +444,7 @@ export interface VideoJobDetail {
   progress: number
   match_id: number | null
   mat_text: string | null
+  turns: VideoTurn[] | null
   analysis: MatReview | null
   version: number
   error: string | null

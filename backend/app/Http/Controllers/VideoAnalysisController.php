@@ -70,7 +70,7 @@ class VideoAnalysisController extends Controller
         $this->authorizeOwner($request, $videoJob);
 
         return response()->json($videoJob->only([
-            'id', 'title', 'match_length', 'status', 'progress', 'match_id', 'mat_text', 'analysis', 'version', 'error',
+            'id', 'title', 'match_length', 'status', 'progress', 'match_id', 'mat_text', 'turns', 'analysis', 'version', 'error',
         ]));
     }
 

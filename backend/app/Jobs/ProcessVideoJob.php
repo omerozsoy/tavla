@@ -52,7 +52,8 @@ class ProcessVideoJob implements ShouldQueue
                 'blackName' => $job->loser ?: 'Siyah',
             ]);
 
-            $job->update(['mat_text' => $mat, 'status' => VideoJob::REVIEW, 'progress' => 100]);
+            // turns = editörün düzenleyeceği kaynak (zaman damgalı); .mat bundan türetildi.
+            $job->update(['turns' => $turns, 'mat_text' => $mat, 'status' => VideoJob::REVIEW, 'progress' => 100]);
         } catch (\Throwable $e) {
             // Worker exception'ı YUTULUR: iş FAILED işaretlenir, kuyruk retry'ı infra hatalarına bırakılır.
             $job->update(['status' => VideoJob::FAILED, 'error' => mb_substr($e->getMessage(), 0, 500)]);

@@ -104,6 +104,7 @@ def main():
             "p": "W" if m[4] == "X" else "B",
             "d": "".join(str(int(x)) for x in roll),
             "m": m[1] or "",
+            "t": round(float(m[0]), 2),   # saniye zaman damgası -> editör videoyu bu ana saplar
         })
     print(json.dumps(turns, ensure_ascii=False))
 

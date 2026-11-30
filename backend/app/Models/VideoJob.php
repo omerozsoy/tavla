@@ -29,11 +29,12 @@ class VideoJob extends Model
 
     protected $fillable = [
         'user_id', 'title', 'winner', 'loser', 'match_length', 'path', 'frame_path',
-        'geometry', 'status', 'progress', 'mat_text', 'analysis', 'version', 'match_id', 'error',
+        'geometry', 'status', 'progress', 'mat_text', 'turns', 'analysis', 'version', 'match_id', 'error',
     ];
 
     protected $casts = [
         'geometry' => 'array',
+        'turns' => 'array',
         'analysis' => 'array',
         'match_length' => 'integer',
         'progress' => 'integer',
