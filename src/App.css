@@ -37255,8 +37255,9 @@ body.has-bottom-nav .to-top {
 .mrv-list-head .mrv-filter {
   margin: 0; /* oyuncu filtresi: head zaten padding'li */
 }
-.mrv-filter-sev {
-  margin: 0 12px 8px; /* şiddet filtresi: kolon içine inset (board'a taşmasın) */
+.mrv-filter-sev,
+.mrv-filter-kind {
+  margin: 0 12px 8px; /* şiddet/tür filtresi: kolon içine inset (board'a taşmasın) */
   flex: 0 0 auto; /* yükseklik baskısında (mobil) küçülüp kırpılmasın */
 }
 .mrv-rows {

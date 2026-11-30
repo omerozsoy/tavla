@@ -137,6 +137,8 @@ export default function MatReview({
 
   const [filter, setFilter] = useState<'all' | 'errors' | 'blunders'>('errors')
   const [who, setWho] = useState<'both' | 'white' | 'black'>('both')
+  // Hata türü: 'all' = pul+küp, 'checker' = yalnız pul (tas) hamleleri, 'cube' = yalnız küp kararları.
+  const [kind, setKind] = useState<'all' | 'checker' | 'cube'>('all')
   // Kullanıcının board yönü + taş rengi tercihleri (gerçek Board ile birebir aynı görünüm)
   const [boardDir] = useBoardDir()
   const [swapStones] = useSwapStones()
@@ -158,13 +160,16 @@ export default function MatReview({
       .map((e, i) => ({ e, i }))
       .filter(({ e }) => {
         if (who !== 'both' && e.player && e.player !== who) return false
+        // Hata türü: pul (tas hamleleri) vs küp kararları ayrımı.
+        if (kind === 'cube' && !e.cube) return false
+        if (kind === 'checker' && e.cube) return false
         // Hata/Blunder filtreleri artık KÜP kararlarını da kapsar (kaçırılan double, yanlış
         // take/pass) -> kullanıcı "Hatalar"a süzünce küp hataları da görünür (eskiden !e.cube'du).
         if (filter === 'errors') return entryLoss(e) >= 0.02
         if (filter === 'blunders') return entryLoss(e) >= 0.08
         return true
       })
-  }, [log, who, filter])
+  }, [log, who, filter, kind])
 
   const cur = log[sel]
   const viewSteps: Step[] = (() => {
@@ -381,6 +386,18 @@ export default function MatReview({
               aria-label={t('rep.beforeMove')}
             >
               <Icon name="navigation-off" size={16} />
+            </Button>
+          </div>
+          {/* Hata türü: pul (tas) hamleleri ile küp kararlarını ayır (MatchReport ile aynı). */}
+          <div className="rep-filter mrv-filter mrv-filter-kind">
+            <Button variant={kind === 'all' ? 'secondary' : 'ghost'} aria-pressed={kind === 'all'} onClick={() => setKind('all')}>
+              {t('rep.kindAll')}
+            </Button>
+            <Button variant={kind === 'checker' ? 'secondary' : 'ghost'} aria-pressed={kind === 'checker'} onClick={() => setKind('checker')}>
+              {t('rep.kindChecker')}
+            </Button>
+            <Button variant={kind === 'cube' ? 'secondary' : 'ghost'} aria-pressed={kind === 'cube'} onClick={() => setKind('cube')}>
+              {t('rep.kindCube')}
             </Button>
           </div>
           <div className="mrv-rows">
