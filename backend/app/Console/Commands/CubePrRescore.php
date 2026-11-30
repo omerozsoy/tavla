@@ -6,8 +6,9 @@ use App\Jobs\CacheMatchReviewJob;
 use App\Models\MatchResult;
 use App\Models\Setting;
 use App\Services\GnuBg\GnuBgClient;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -68,7 +69,7 @@ class CubePrRescore extends Command
             $this->info('Resume imleci SIFIRLANDI -> bu çalışma yeni tam tur başlatır.');
         }
         if ($this->option('before')) {
-            $before = \Carbon\Carbon::parse($this->option('before'));
+            $before = Carbon::parse($this->option('before'));
             Setting::put($cutoffKey, $before->toIso8601String()); // elle verilen cutoff'u kalıcı yap
         } else {
             $saved = Setting::get($cutoffKey, '');
@@ -77,7 +78,7 @@ class CubePrRescore extends Command
                 Setting::put($cutoffKey, $before->toIso8601String()); // ilk çalışma: imleci sabitle
                 $this->info('Resume imleci kuruldu (cutoff='.$before->toIso8601String().') -> sonraki çalışmalar buradan devam eder.');
             } else {
-                $before = \Carbon\Carbon::parse($saved);
+                $before = Carbon::parse($saved);
                 $this->info("Resume: kayıtlı cutoff'tan devam ({$saved}).");
             }
         }
@@ -88,7 +89,12 @@ class CubePrRescore extends Command
         // kısıtlı sunucu). Kuyruk limit*2'nin altına drene olunca sonraki cron turu devam eder -> imleç
         // zaten kalıcı, iş kaybı yok. --ids (nokta atışı) ve --dry-run bu kapıdan muaf.
         if ($ids === [] && ! $dry) {
-            $pending = DB::table('jobs')->where('queue', 'reviews-bulk')->count();
+            // Backlog'u İŞLERİN GİTTİĞİ bağlantıdan say (dispatch ile AYNI: analysis_connection).
+            // ESKİ HATA: DB `jobs` tablosu sayılıyordu ama bu kuyruk REDIS (queue.analysis_connection)
+            // -> DB DAİMA 0 -> kapı HİÇ tetiklenmez -> her dakika aynı en-yeni maçlar tekrar dispatch
+            // edilip redis kuyruğu şişer (dupe'ler WithoutOverlapping ile düşse de boşa CPU). size()
+            // bağlantı-driver'ından bağımsız doğru backlog'u verir (redis=liste uzunluğu, db=satır).
+            $pending = Queue::connection(config('queue.analysis_connection'))->size('reviews-bulk');
             $gate = $limit * 2;
             if ($pending > $gate) {
                 $this->info("reviews-bulk kuyrukta {$pending} is var (> {$gate}) -> bu tur dispatch ATLANDI (kuyruk drene olunca devam).");
