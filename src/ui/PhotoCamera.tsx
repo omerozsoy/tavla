@@ -122,14 +122,34 @@ export default function PhotoCamera({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Kapsayici boyutu -> cerceve geometrisi (dik/yatay)
+  // Kapsayici boyutu -> cerceve geometrisi (dik/yatay).
+  // KILAVUZ KAYBI FIX: video CSS ile %100 boyutlanir (box'tan bagimsiz, DAIMA fullscreen), ama SVG
+  // kilavuz JS 'box' olcumune baglidir. Olcum ResizeObserver ile basliyordu; eski/yavas Android
+  // WebView'da 'new ResizeObserver' patlar/gec kalirsa box {0,0} kalip SVG cizilmiyordu (video yine
+  // fullscreen) -> "kamera var, cizgi yok". Artik box ANINDA viewport'a fallback eder (video gibi),
+  // RO yalniz guncelleme icin opsiyonel + resize/orientation yedegi.
   useEffect(() => {
     const el = boxRef.current
     if (!el) return
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
-    ro.observe(el)
-    setBox({ w: el.clientWidth, h: el.clientHeight })
-    return () => ro.disconnect()
+    const measure = () =>
+      setBox({ w: el.clientWidth || window.innerWidth, h: el.clientHeight || window.innerHeight })
+    measure()
+    let ro: ResizeObserver | null = null
+    try {
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(measure)
+        ro.observe(el)
+      }
+    } catch {
+      /* eski WebView: ResizeObserver yok -> viewport fallback + resize listener yeterli */
+    }
+    window.addEventListener('resize', measure)
+    window.addEventListener('orientationchange', measure)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('orientationchange', measure)
+    }
   }, [])
 
   const portrait = box.h > box.w
