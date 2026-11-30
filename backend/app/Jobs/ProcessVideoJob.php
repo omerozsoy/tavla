@@ -2,15 +2,19 @@
 
 namespace App\Jobs;
 
+use App\Models\VideoJob;
+use App\Support\MatFromLog;
+use App\Support\VideoTranscriber;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Storage;
 
 /**
- * Video işleme: geometri + video -> Python pipeline (capture+reader+reconstruct) -> .mat -> analiz.
- * İskelet (Task 3); gerçek işleme Task 6/7'de doldurulur.
+ * Video işleme: geometri + video -> Python pipeline (capture+reader+reconstruct) -> kompakt
+ * turlar -> MatFromLog::build -> .mat -> status REVIEW (düzelt-döngüsü Task 7'de .mat'ı analiz eder).
  */
 class ProcessVideoJob implements ShouldQueue
 {
@@ -22,8 +26,33 @@ class ProcessVideoJob implements ShouldQueue
 
     public function __construct(public int $videoJobId) {}
 
-    public function handle(): void
+    public function handle(VideoTranscriber $transcriber): void
     {
-        // Task 6/7: VideoTranscriber -> MatFromLog::build -> gnubg analiz.
+        $job = VideoJob::find($this->videoJobId);
+        if (! $job) {
+            return;
+        }
+        // Idempotent: zaten .mat üretilmiş iş (REVIEW/READY) tekrar işlenmez.
+        if (in_array($job->status, [VideoJob::REVIEW, VideoJob::READY], true)) {
+            return;
+        }
+
+        $job->update(['status' => VideoJob::PROCESSING, 'progress' => 5, 'error' => null]);
+
+        try {
+            $turns = $transcriber->run(Storage::disk('local')->path($job->path), $job->geometry ?? []);
+            $job->update(['progress' => 80]);
+
+            $mat = MatFromLog::build($turns, [
+                'matchLength' => (int) $job->match_length,
+                'whiteName' => $job->winner ?: 'Beyaz',
+                'blackName' => $job->loser ?: 'Siyah',
+            ]);
+
+            $job->update(['mat_text' => $mat, 'status' => VideoJob::REVIEW, 'progress' => 100]);
+        } catch (\Throwable $e) {
+            // Worker exception'ı YUTULUR: iş FAILED işaretlenir, kuyruk retry'ı infra hatalarına bırakılır.
+            $job->update(['status' => VideoJob::FAILED, 'error' => mb_substr($e->getMessage(), 0, 500)]);
+        }
     }
 }
