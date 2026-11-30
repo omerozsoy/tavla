@@ -51,15 +51,38 @@ class PrRatingBonus
             $bonus = 0;
             if ($eligible && ($u = User::find($winner->user_id))) {
                 $bonus = (int) $winner->delta; // kazancı ikiye katla: bir delta daha ekle
-                $u->rating = (int) $u->rating + $bonus;
-                $u->save();
-                MatchResult::where('id', $winner->id)->update([
-                    'rating_after' => (int) $winner->rating_after + $bonus,
-                    'delta' => (int) $winner->delta + $bonus,
-                    'pr_rating_bonus' => $bonus,
-                ]);
+
+                // CANLI RATING'E YALNIZ GÜNCEL maça ekle. PR async gelir (gnubg); backlog/heal ile GEÇ
+                // gelirse oyuncu o maçtan sonra başka maçlar oynamıştır -> canlı rating çoktan taşınmış.
+                // `$u->rating += $bonus` o eski maçın ödülünü GÜNCEL (taşınmış) rating'in üstüne eklerse
+                // canlı rating zincirin (son match_result.rating_after) ÜSTÜNE şişer (TolgaGÜMÜŞOĞLU:
+                // 2491 kayıp sonrası 2537'ye çıktı — 2026-11-30 13.5k reviews-bulk backfill'i binlerce
+                // eski galibiyete geç bonus uygulayınca). DEĞİŞMEZ: users.rating == EN SON puanlı maçın
+                // rating_after'ı. O yüzden bonusu canlı rating'e yalnız bu maç oyuncunun en son puanlı
+                // maçıysa uygula; değilse ×2 ödülünü (rozet + idempotency) kaydet ama canlı rating'e/
+                // zincire dokunma (geç bonus zinciri bozamaz).
+                $hasLater = MatchResult::where('user_id', $winner->user_id)
+                    ->where('rated', true)
+                    ->where('id', '>', $winner->id)
+                    ->exists();
+
+                if (! $hasLater) {
+                    $u->rating = (int) $u->rating + $bonus;
+                    $u->save();
+                    MatchResult::where('id', $winner->id)->update([
+                        'rating_after' => (int) $winner->rating_after + $bonus,
+                        'delta' => (int) $winner->delta + $bonus,
+                        'pr_rating_bonus' => $bonus,
+                    ]);
+                } else {
+                    // GEÇ bonus: canlı rating taşınmış -> yalnız ödülü işaretle (×2 rozeti pr_rating_bonus>0
+                    // ile çizilir; delta/rating_after o maçın gerçekten canlı rating'i değiştirdiği değeri
+                    // tutmaya devam eder -> history dürüst, canlı rating zincirle tutarlı).
+                    MatchResult::where('id', $winner->id)->update(['pr_rating_bonus' => $bonus]);
+                }
                 Log::info('PR rating bonus verildi (x2)', [
                     'room' => $roomCode, 'user' => $winner->user_id, 'bonus' => $bonus,
+                    'live_applied' => ! $hasLater,
                     'winner_pr' => $winner->gnubg_pr, 'loser_pr' => $loser->gnubg_pr,
                 ]);
             } else {
