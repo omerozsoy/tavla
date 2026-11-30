@@ -222,7 +222,7 @@ export default function MatchReport({
   // En Kötüler: ÖNCE oyuna göre blokla (1. oyunun en kötüleri, 2. oyununki…), oyun İÇİNDE kayba göre
   // (en ağır üstte). Böylece hata hangi oyunda görülür (kullanıcı isteği) — düz global sıralama değil.
   const rows = worstFirst
-    ? mistakes.slice().sort((a, b) => (a.e.game ?? 0) - (b.e.game ?? 0) || lossOf(b.e) - lossOf(a.e))
+    ? mistakes.slice().sort((a, b) => (a.e.game ?? 0) - (b.e.game ?? 0) || (a.e.seq ?? a.i) - (b.e.seq ?? b.i))
     : ordered
   // Maç kaç oyun sürdü? (game index'leri) -> 1'den fazlaysa oyun ayracı/rozeti göster.
   const gameCount = new Set(log.filter((e) => e.game != null).map((e) => e.game)).size
@@ -633,14 +633,12 @@ export default function MatchReport({
                           onClick={() => selectMove(i)}
                         >
                           <span className={`aq-dot ${b.cls}`} />
-                          <span className="ar-no">{idx + 1}.</span>
-                          {/* Rozet = oyun-İÇİ kaçıncı hamle (oyun bilgisi artık ayraç başlığında).
-                              Kullanıcı "3·18" formatını anlamadı -> yalnız hamle no, tooltip "18. hamle". */}
-                          {worstFirst && moveNoByIdx.has(i) && (
-                            <span className="ar-game" title={t('rep.moveNo', { n: moveNoByIdx.get(i)! })}>
-                              {moveNoByIdx.get(i)}
-                            </span>
-                          )}
+                          {/* Başlık = oyundaki GERÇEK hamle no ("18. Hamle"); liste de hamle sırasına
+                              dizili (kullanıcı isteği). Eski "1·2·3 + daire rozeti" yerine doğrudan hamle
+                              no. moveNoByIdx yoksa (beklenmez) liste sırasına düşer. */}
+                          <span className="ar-no">
+                            {moveNoByIdx.has(i) ? t('rep.moveNo', { n: moveNoByIdx.get(i)! }) : `${idx + 1}.`}
+                          </span>
                           {/* KÜP kararı satırı: zar/notasyon yerine küp ikonu + seçilen aksiyon (Katla/Kabul/Pas). */}
                           {e.cube ? (
                             <>

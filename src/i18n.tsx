@@ -2466,7 +2466,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'rep.worst': 'En kötü hamle',
   'rep.byOrder': 'Sıraya göre',
   'rep.byWorst': 'En kötüler ({n})',
-  'rep.moveNo': '{n}. hamle',
+  'rep.moveNo': '{n}. Hamle',
   'rep.kindAll': 'Tümü',
   'rep.kindChecker': 'Pul',
   'rep.kindCube': 'Küp',

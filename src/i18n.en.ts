@@ -2399,7 +2399,7 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'rep.worst': 'Worst move',
   'rep.byOrder': 'By order',
   'rep.byWorst': 'Worst first ({n})',
-  'rep.moveNo': 'move {n}',
+  'rep.moveNo': 'Move {n}',
   'rep.kindAll': 'All',
   'rep.kindChecker': 'Checker',
   'rep.kindCube': 'Cube',
