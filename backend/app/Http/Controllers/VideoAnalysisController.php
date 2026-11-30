@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ProcessVideoJob;
 use App\Models\VideoJob;
 use App\Support\VideoFrame;
 use Illuminate\Http\Request;
@@ -50,5 +51,51 @@ class VideoAnalysisController extends Controller
             'status' => $job->status,
             'frame_url' => $framePath ? "/api/video/{$job->id}/frame" : null,
         ], 201);
+    }
+
+    /** Kullanıcının video işleri (geçmiş sekmesi). */
+    public function index(Request $request)
+    {
+        $jobs = VideoJob::forUser($request->user())->latest()
+            ->get(['id', 'title', 'winner', 'loser', 'match_length', 'status', 'progress', 'match_id', 'created_at']);
+
+        return response()->json(['jobs' => $jobs]);
+    }
+
+    /** Tek işin durumu (poll). */
+    public function show(Request $request, VideoJob $videoJob)
+    {
+        $this->authorizeOwner($request, $videoJob);
+
+        return response()->json($videoJob->only([
+            'id', 'title', 'match_length', 'status', 'progress', 'match_id', 'mat_text', 'error',
+        ]));
+    }
+
+    /** Geometri oturtma karesi (görsel). */
+    public function frame(Request $request, VideoJob $videoJob)
+    {
+        $this->authorizeOwner($request, $videoJob);
+        abort_unless($videoJob->frame_path && Storage::disk('local')->exists($videoJob->frame_path), 404);
+
+        return response()->file(Storage::disk('local')->path($videoJob->frame_path));
+    }
+
+    /** Geometriyi kaydet -> işleme kuyruğuna al. */
+    public function geometry(Request $request, VideoJob $videoJob)
+    {
+        $this->authorizeOwner($request, $videoJob);
+        $data = $request->validate(['geometry' => ['required', 'array']]);
+
+        $videoJob->update(['geometry' => $data['geometry'], 'status' => VideoJob::QUEUED]);
+        ProcessVideoJob::dispatch($videoJob->id)->onQueue('video');
+
+        return response()->json(['status' => $videoJob->status]);
+    }
+
+    /** Sadece kendi kaydına erişim (başka hesabın işine 403). */
+    private function authorizeOwner(Request $request, VideoJob $videoJob): void
+    {
+        abort_unless($request->user()->id === $videoJob->user_id, 403);
     }
 }

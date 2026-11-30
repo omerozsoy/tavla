@@ -285,6 +285,11 @@ Route::middleware(['auth:sanctum', EnsureActiveAccount::class])->group(function 
     // Video Maç Analizi (TrackGammon 1:1): fiziksel-tahta videosu yükle -> geometri -> .mat -> analiz.
     Route::post('/video/upload', [VideoAnalysisController::class, 'store'])
         ->middleware('throttle:10,1,video-upload');
+    Route::get('/video', [VideoAnalysisController::class, 'index']);
+    Route::get('/video/{videoJob}', [VideoAnalysisController::class, 'show']);
+    Route::get('/video/{videoJob}/frame', [VideoAnalysisController::class, 'frame']);
+    Route::post('/video/{videoJob}/geometry', [VideoAnalysisController::class, 'geometry'])
+        ->middleware('throttle:30,1,video-geometry');
     // Kullanici ayarlari (kup deger/sahip + mac uzunluk/skor/crawford) -> ayni konum gnubg'ye yeniden
     Route::post('/photo-analysis/{photoAnalysis}/settings', [PhotoAnalysisController::class, 'settings'])
         ->middleware('throttle:30,1,photo-settings');
