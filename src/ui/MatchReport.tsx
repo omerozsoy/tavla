@@ -143,6 +143,10 @@ export default function MatchReport({
   })()
   const inScope = (e: LogEntry) =>
     !effHuman || scope === 'all' || (scope === 'mine' ? e.player === effHuman : e.player !== effHuman)
+  // Küp satırı KİMİN: 2. tekil şahıs ("Katladın") rakibin küpünde "ben mi katladım?" belirsizliği
+  // yaratıyordu -> rakip aksiyonunda 3. şahıs ("Rakip katladı"). effHuman yoksa (bot/izleyici) ayrım yok.
+  const cubeIsOpp = (e: LogEntry) => !!e.player && !!effHuman && e.player !== effHuman
+  const cubeChoseLabel = (e: LogEntry) => t(`cube.chose.${cubeIsOpp(e) ? 'opp.' : ''}${e.cube!.chosen}`)
   // Karar kaybı: KÜP girdisinde kayıp cube.loss'ta (top-level e.loss değil); pul hamlesinde prLoss.
   // Hem pul hem küp kararları aynı listede/sıralamada dürüst karşılaştırılsın diye tek yardımcı.
   const lossOf = (e: LogEntry) =>
@@ -215,6 +219,21 @@ export default function MatchReport({
   const rows = worstFirst ? mistakes.slice().sort((a, b) => lossOf(b.e) - lossOf(a.e)) : ordered
   // Maç kaç oyun sürdü? (game index'leri) -> 1'den fazlaysa oyun ayracı/rozeti göster.
   const gameCount = new Set(log.filter((e) => e.game != null).map((e) => e.game)).size
+  // "En Kötüler" sırasında satır, oyunundaki kaçıncı karar (hamle) olduğunu da göstersin — kullanıcı
+  // sıralı listede yerini bulamıyordu. Oyun-içi 1-tabanlı sıra (tüm log üzerinden, scope'tan bağımsız).
+  const moveNoByIdx = useMemo(() => {
+    const m = new Map<number, number>()
+    const per: Record<number, number> = {}
+    log
+      .map((e, i) => ({ e, i }))
+      .sort((a, b) => (a.e.game ?? 0) - (b.e.game ?? 0) || (a.e.seq ?? a.i) - (b.e.seq ?? b.i))
+      .forEach(({ e, i }) => {
+        const g = e.game ?? 0
+        per[g] = (per[g] ?? 0) + 1
+        m.set(i, per[g])
+      })
+    return m
+  }, [log])
   // O anki hamlenin oyunu BAŞLAMADAN önceki maç skoru (tahta üstünde "oyun kaç kaç"). gameResults
   // (canlı maç) verilmişse otoriter, yoksa log'dan türetilir (geçmiş analizler). Tek oyunlu/1-puanlık
   // maçta anlamsız (hep 0-0) -> yalnız çok oyunlu ya da 1'den uzun maçta göster.
@@ -502,7 +521,7 @@ export default function MatchReport({
                       key={i}
                       className={`rep-cube-row ${e.cube!.correct ? 'ok' : 'wrong'}`}
                     >
-                      <span className="rcc-chose">{t(`cube.chose.${e.cube!.chosen}`)}</span>
+                      <span className="rcc-chose">{cubeChoseLabel(e)}</span>
                       <span className="rcc-win">{t('cube.win')} {e.cube!.win.toFixed(0)}%</span>
                       <span className="rcc-verdict">
                         {e.cube!.correct ? (
@@ -583,10 +602,20 @@ export default function MatchReport({
                         >
                           <span className={`aq-dot ${b.cls}`} />
                           <span className="ar-no">{idx + 1}.</span>
-                          {/* Hatalı sıralamada (worstFirst) satır hangi oyundan: küçük oyun rozeti. */}
-                          {worstFirst && gameCount > 1 && e.game != null && (
-                            <span className="ar-game" title={t('mrv.game', { n: e.game + 1 })}>
-                              {e.game + 1}
+                          {/* Hatalı sıralamada (worstFirst) satır nereden: oyun + oyun-içi hamle no.
+                              Çok oyunluysa "oyun·hamle" (ör. 3·7), tek oyunluysa yalnız hamle no. */}
+                          {worstFirst && moveNoByIdx.has(i) && (
+                            <span
+                              className="ar-game"
+                              title={
+                                gameCount > 1 && e.game != null
+                                  ? `${t('mrv.game', { n: e.game + 1 })} · ${t('rep.moveNo', { n: moveNoByIdx.get(i)! })}`
+                                  : t('rep.moveNo', { n: moveNoByIdx.get(i)! })
+                              }
+                            >
+                              {gameCount > 1 && e.game != null
+                                ? `${e.game + 1}·${moveNoByIdx.get(i)}`
+                                : moveNoByIdx.get(i)}
                             </span>
                           )}
                           {/* KÜP kararı satırı: zar/notasyon yerine küp ikonu + seçilen aksiyon (Katla/Kabul/Pas). */}
@@ -595,7 +624,7 @@ export default function MatchReport({
                               <span className="ar-cube">
                                 <Icon name="target" size={13} />
                               </span>
-                              <span className="ar-move">{t(`cube.chose.${e.cube.chosen}`)}</span>
+                              <span className="ar-move">{cubeChoseLabel(e)}</span>
                             </>
                           ) : (
                             <>
@@ -660,7 +689,7 @@ export default function MatchReport({
                     )}
                     </div>
                     <div className="an-split-cands">
-                    <CubeAnalysis cube={cur.cube} />
+                    <CubeAnalysis cube={cur.cube} opp={cubeIsOpp(cur)} />
                     </div>
                   </div>
                 ) : cur?.pos && cur.player ? (
@@ -835,7 +864,7 @@ export default function MatchReport({
                         {/* O an seçili hamlenin küp durumu: gerçek küp kararı turunda saklı
                             (hassas) veri, diğer hamlelerde probs'tan türetilmiş TAHMİNİ. */}
                         {cur?.cube ? (
-                          <CubeAnalysis cube={cur.cube} />
+                          <CubeAnalysis cube={cur.cube} opp={cubeIsOpp(cur)} />
                         ) : (() => {
                           const d = cubeEstimateFor(cur)
                           return d ? (

@@ -6,7 +6,7 @@ import type { CubeDisplay } from '../engine/cubeEquity'
 // Küp analizi paneli: küp kararında XG-benzeri aksiyon equity tablosu (Katlama yok / Katla,Pas /
 // Katla,Kabul) + doğru aksiyon vurgusu + kazanma% + oynananın (double/no-double ya da take/drop)
 // kaybı. MatReview (tam ekran) + MatchReport (gömülü analiz) ORTAK kullanır (tek kaynak).
-export function CubeAnalysis({ cube }: { cube: NonNullable<LogEntry['cube']> }) {
+export function CubeAnalysis({ cube, opp }: { cube: NonNullable<LogEntry['cube']>; opp?: boolean }) {
   const { t } = useT()
   const eqs = cube.equities || {}
   const rows: Array<{ k: 'noDouble' | 'doublePass' | 'doubleTake'; lbl: string }> = [
@@ -36,7 +36,7 @@ export function CubeAnalysis({ cube }: { cube: NonNullable<LogEntry['cube']> }) 
       </div>
       <div className={`mrv-cube-verdict ${cube.correct ? 'ok' : 'bad'}`}>
         <span className="mrv-cv-played">
-          {t('mrv.cPlayed')}: {t(`cube.chose.${cube.chosen}`)}
+          {t('mrv.cPlayed')}: {t(`cube.chose.${opp ? 'opp.' : ''}${cube.chosen}`)}
         </span>
         <span className="mrv-cv-tag">
           {cube.correct ? (

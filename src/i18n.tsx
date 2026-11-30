@@ -2100,6 +2100,12 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'cube.chose.no-double': 'Katlamadın',
   'cube.chose.take': 'Kabul',
   'cube.chose.drop': 'Kaç',
+  // Rakibin küp kararı: 2. tekil şahıs ("Katladın") rakibin aksiyonunda "ben mi katladım?"
+  // belirsizliği yaratıyordu -> rakip satırları 3. şahıs ("Rakip katladı").
+  'cube.chose.opp.double': 'Rakip katladı',
+  'cube.chose.opp.no-double': 'Rakip katlamadı',
+  'cube.chose.opp.take': 'Rakip kabul etti',
+  'cube.chose.opp.drop': 'Rakip kaçtı',
   'btn.newMatch': 'Yeni Maç',
   'btn.nextGame': 'Sonraki Oyun',
   'overlay.noMoves': 'Hamle Yok',
@@ -2459,6 +2465,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'rep.worst': 'En kötü hamle',
   'rep.byOrder': 'Sıraya göre',
   'rep.byWorst': 'En kötüler ({n})',
+  'rep.moveNo': '{n}. hamle',
   'rep.tabMoves': 'En İyi {n}',
   'rep.tabCube': 'Küp Durumu',
   'rep.cubeEstimate': 'Küp Durumu (tahmini)',
