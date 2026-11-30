@@ -1831,6 +1831,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'pa.title': 'Pozisyon Analizi',
   // ---- Mat Analiz ----
   'photo.title': 'Fotoğraftan Analiz',
+  'video.title': 'Video Analiz',
   'photo.sub': 'Tahtanın fotoğrafını çek; TavlaTV pozisyonu okuyup en iyi hamleyi göstersin.',
   'photo.settingsTitle': 'Analiz ayarları',
   'photo.pick': 'Tahtanın fotoğrafını çek',

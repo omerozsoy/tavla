@@ -1774,6 +1774,7 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'pa.title': 'Position Analysis',
   // ---- Mat Analiz ----
   'photo.title': 'Photo Analysis',
+  'video.title': 'Video Analysis',
   'photo.sub': 'Take a photo of the board and let TavlaTV read the position and show the best move.',
   'photo.settingsTitle': 'Analysis settings',
   'photo.pick': 'Take a photo of the board',

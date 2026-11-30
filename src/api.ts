@@ -398,6 +398,95 @@ export async function adminLabelPhotoAnalysis(id: number, groundTruth: object): 
   return req(`/admin/photo-analysis/${id}/label`, { method: 'POST', body: JSON.stringify({ ground_truth: groundTruth }) })
 }
 
+// --- Video analiz (/video-analiz): maç videosu yukle -> geometri oturt -> .mat + gnubg ---
+export type VideoStatus = 'uploaded' | 'fitted' | 'queued' | 'processing' | 'review' | 'ready' | 'failed'
+
+export interface VideoJobRow {
+  id: number
+  title: string | null
+  winner: string | null
+  loser: string | null
+  match_length: number
+  status: VideoStatus
+  progress: number
+  match_id: number | null
+  created_at: string
+}
+
+export interface VideoJobDetail {
+  id: number
+  title: string | null
+  match_length: number
+  status: VideoStatus
+  progress: number
+  match_id: number | null
+  mat_text: string | null
+  error: string | null
+}
+
+export interface VideoUploadMeta {
+  match_length: number
+  title?: string
+  winner?: string
+  loser?: string
+}
+
+/** Maç videosu yukle -> VideoJob (geometri oturtmaya hazir). multipart -> dogrudan fetch. */
+export async function videoUpload(
+  file: Blob,
+  meta: VideoUploadMeta,
+): Promise<{ id: number; status: VideoStatus; frame_url: string | null }> {
+  const token = getToken()
+  const gate = getGate()
+  const fd = new FormData()
+  fd.append('video', file, 'match.mp4')
+  fd.append('match_length', String(meta.match_length))
+  if (meta.title) fd.append('title', meta.title)
+  if (meta.winner) fd.append('winner', meta.winner)
+  if (meta.loser) fd.append('loser', meta.loser)
+  const res = await fetch(`${API_URL}/video/upload`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(gate ? { 'X-Site-Gate': gate } : {}),
+    },
+    body: fd,
+  })
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : {}
+  if (!res.ok) {
+    throw new ApiError(res.status, (data as { message?: string }).message || 'Yükleme başarısız', (data as { errors?: Record<string, string[]> }).errors)
+  }
+  return data
+}
+
+/** Oturtulan geometriyi kaydet -> isleme kuyruguna al. */
+export async function videoGeometry(id: number, geometry: object): Promise<{ status: VideoStatus }> {
+  return req(`/video/${id}/geometry`, { method: 'POST', body: JSON.stringify({ geometry }) })
+}
+
+/** Tek isin durumu (poll). */
+export async function videoStatus(id: number): Promise<VideoJobDetail> {
+  return req(`/video/${id}`)
+}
+
+/** Kullanicinin video isleri (gecmis). */
+export async function videoList(): Promise<{ jobs: VideoJobRow[] }> {
+  return req('/video')
+}
+
+/** Geometri oturtma karesi: endpoint auth:sanctum (Bearer) -> <img src> token tasiyamaz;
+ * token'li fetch ile blob cekip objectURL dondur (cagiran revokeObjectURL yapmali). */
+export async function videoFrameBlob(id: number): Promise<string> {
+  const token = getToken()
+  const res = await fetch(`${API_URL}/video/${id}/frame`, {
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  })
+  if (!res.ok) throw new ApiError(res.status, 'Kare alınamadı')
+  return URL.createObjectURL(await res.blob())
+}
+
 export async function register(
   input: Profile & { password: string },
 ): Promise<ServerUser> {
