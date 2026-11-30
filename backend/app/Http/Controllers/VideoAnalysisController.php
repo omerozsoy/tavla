@@ -123,6 +123,12 @@ class VideoAnalysisController extends Controller
         $this->authorizeOwner($request, $videoJob);
         $data = $request->validate([
             'turns' => ['required', 'array', 'min:1'],
+            'turns.*.p' => ['required', 'string'],
+            'turns.*.d' => ['sometimes', 'nullable', 'string'],
+            'turns.*.m' => ['sometimes', 'nullable', 'string'],
+            'turns.*.t' => ['sometimes', 'nullable', 'numeric'],
+            'turns.*.k' => ['sometimes', 'nullable', 'string'],
+            'turns.*.s' => ['sometimes', 'nullable', 'integer'],
         ]);
 
         $mat = MatFromLog::build($data['turns'], [
@@ -131,7 +137,9 @@ class VideoAnalysisController extends Controller
             'blackName' => $videoJob->loser ?: 'Siyah',
         ]);
 
+        // Düzenlenen turlar KAYNAK -> sakla ki reload'da edit + video-senkron (t) korunsun.
         $videoJob->update([
+            'turns' => $data['turns'],
             'mat_text' => $mat,
             'analysis' => null,
             'status' => VideoJob::REVIEW,
