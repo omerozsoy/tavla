@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Video Maç Analizi işi (TrackGammon 1:1): yüklenen fiziksel-tahta videosu -> geometri -> .mat -> analiz.
@@ -43,6 +44,18 @@ class VideoJob extends Model
         'status' => self::UPLOADED,
         'progress' => 0,
     ];
+
+    /** Satır silininde yüklenen video + geometri karesi dosyalarını da temizle (disk sızıntısı önleme). */
+    protected static function booted(): void
+    {
+        static::deleting(function (VideoJob $job) {
+            foreach ([$job->path, $job->frame_path] as $rel) {
+                if ($rel && Storage::disk('local')->exists($rel)) {
+                    Storage::disk('local')->delete($rel);
+                }
+            }
+        });
+    }
 
     public function scopeForUser(Builder $query, User $user): Builder
     {

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\VideoJob;
 use App\Services\GnuBg\GnuBgClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class VideoAnalyzeFlowTest extends TestCase
@@ -89,6 +90,42 @@ class VideoAnalyzeFlowTest extends TestCase
         $this->assertSame(VideoJob::READY, $job->status); // yeniden analiz edildi
         $this->assertSame(2, $job->version);
         $this->assertNotEmpty($job->analysis);
+    }
+
+    public function test_ready_job_with_cached_analysis_skips_gnubg(): void
+    {
+        $this->mock(GnuBgClient::class, function ($m) {
+            $m->shouldReceive('reviewMatch')->never(); // cached -> gnubg koşmaz
+        });
+
+        $user = User::factory()->create();
+        $job = $this->reviewJob($user, [
+            'status' => VideoJob::READY,
+            'analysis' => ['entries' => [['notation' => '8/5 6/5']]],
+        ]);
+
+        $this->actingAs($user)
+            ->postJson("/api/video/{$job->id}/analyze")
+            ->assertStatus(200)
+            ->assertJsonPath('status', VideoJob::READY);
+    }
+
+    public function test_analyze_deletes_source_video_on_ready(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('video-analysis/x.mp4', 'FAKEVIDEO');
+
+        $this->mock(GnuBgClient::class, function ($m) {
+            $m->shouldReceive('reviewMatch')->andReturn(['entries' => [['notation' => '8/5 6/5']]]);
+        });
+
+        $user = User::factory()->create();
+        $job = $this->reviewJob($user, ['path' => 'video-analysis/x.mp4']);
+
+        $this->actingAs($user)->postJson("/api/video/{$job->id}/analyze")->assertStatus(200);
+
+        // Analiz başarılı -> ham video (≤500MB) diskte TUTULMAZ (sızıntı önleme).
+        Storage::disk('local')->assertMissing('video-analysis/x.mp4');
     }
 
     public function test_other_user_cannot_analyze_or_correct(): void

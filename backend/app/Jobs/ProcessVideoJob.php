@@ -20,7 +20,10 @@ class ProcessVideoJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 2;
+    // Transkripsiyon hatası handle() içinde YUTULUP FAILED yazılır (retry tetiklemez) -> tries=1
+    // dürüst: ağır video pipeline'ını sessizce iki kez koşturma. Geçici hatada yeniden deneme yolu =
+    // kullanıcı FAILED işe geometriyi yeniden POST eder (controller::geometry FAILED'i kabul eder).
+    public int $tries = 1;
 
     public int $timeout = 1800;   // uzun video işleme
 

@@ -87,9 +87,16 @@ class VideoAnalysisController extends Controller
     public function geometry(Request $request, VideoJob $videoJob)
     {
         $this->authorizeOwner($request, $videoJob);
+        // Idempotentlik: yalnız oturtmaya hazır (UPLOADED/FITTED) veya başarısız (yeniden dene) işe
+        // geometri gönderilebilir. Zaten kuyrukta/işlenen/biten işe YENİDEN dispatch = ağır python
+        // pipeline'ının İKİ KEZ koşması (çift-işleme) -> 409.
+        abort_unless(
+            in_array($videoJob->status, [VideoJob::UPLOADED, VideoJob::FITTED, VideoJob::FAILED], true),
+            409,
+        );
         $data = $request->validate(['geometry' => ['required', 'array']]);
 
-        $videoJob->update(['geometry' => $data['geometry'], 'status' => VideoJob::QUEUED]);
+        $videoJob->update(['geometry' => $data['geometry'], 'status' => VideoJob::QUEUED, 'error' => null]);
         ProcessVideoJob::dispatch($videoJob->id)->onQueue('video');
 
         return response()->json(['status' => $videoJob->status]);
@@ -100,6 +107,11 @@ class VideoAnalysisController extends Controller
     {
         $this->authorizeOwner($request, $videoJob);
         abort_if(blank($videoJob->mat_text), 422, 'Analiz edilecek .mat yok.');
+
+        // Zaten analiz edilmiş (READY + cached hint) -> gnubg'yi BOŞA koşturma, cache'i döndür.
+        if ($videoJob->status === VideoJob::READY && ! blank($videoJob->analysis)) {
+            return response()->json(['status' => $videoJob->status, 'analysis' => $videoJob->analysis]);
+        }
 
         return $this->analyzeNow($videoJob, $gnubg);
     }
@@ -139,6 +151,12 @@ class VideoAnalysisController extends Controller
         }
 
         $videoJob->update(['analysis' => $review, 'status' => VideoJob::READY]);
+
+        // Analiz tamam -> ham video (≤500MB) artık gerekmez; diski boşalt (kare REVIEW'da silinir/
+        // satır silininde temizlenir). Transkripsiyon + .mat + analiz zaten kalıcı.
+        if ($videoJob->path && Storage::disk('local')->exists($videoJob->path)) {
+            Storage::disk('local')->delete($videoJob->path);
+        }
 
         return response()->json(['status' => $videoJob->status, 'analysis' => $review]);
     }

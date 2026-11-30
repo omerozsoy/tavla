@@ -49,4 +49,30 @@ class VideoJobAccessTest extends TestCase
 
         $this->actingAs($a)->getJson('/api/video')->assertStatus(200)->assertJsonCount(1, 'jobs');
     }
+
+    public function test_geometry_rejected_when_already_in_flight(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $job = VideoJob::create(['user_id' => $user->id, 'match_length' => 7, 'path' => 'x.mp4', 'status' => VideoJob::QUEUED]);
+
+        $this->actingAs($user)
+            ->postJson("/api/video/{$job->id}/geometry", ['geometry' => ['top' => 50]])
+            ->assertStatus(409); // zaten kuyrukta/işleniyor -> çift-dispatch yok
+
+        Queue::assertNotPushed(ProcessVideoJob::class);
+    }
+
+    public function test_geometry_allows_retry_from_failed(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $job = VideoJob::create(['user_id' => $user->id, 'match_length' => 7, 'path' => 'x.mp4', 'status' => VideoJob::FAILED]);
+
+        $this->actingAs($user)
+            ->postJson("/api/video/{$job->id}/geometry", ['geometry' => ['top' => 50]])
+            ->assertStatus(200);
+
+        Queue::assertPushed(ProcessVideoJob::class); // FAILED -> yeniden denenebilir
+    }
 }
