@@ -1756,9 +1756,17 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
           {/* Organizasyon = katkida bulunan kurum (varsa); Duzenleyen = HER online
               turnuvada TavlaTv (sabit kural). Iki ayri satir. */}
           <div className="event-meta">
-            {tr.organizer && (
+            {(tr.organizer || tr.logo) && (
               <span className="event-organizer">
-                <Icon name="star" size={24} /> {t('tourn.organization')}: {tr.organizer.name}
+                {tr.organizer && <><Icon name="star" size={24} /> {t('tourn.organization')}: {tr.organizer.name}</>}
+                {/* Turnuvaya özel logo — kurum adının yanında (detay ile aynı). */}
+                {tr.logo && (
+                  <img
+                    src={orgLogoSrc(tr.logo) ?? undefined}
+                    alt=""
+                    style={{ height: 22, width: 'auto', verticalAlign: 'middle', marginInlineStart: tr.organizer ? 8 : 0, borderRadius: 2 }}
+                  />
+                )}
               </span>
             )}
             <span className="event-runby">
