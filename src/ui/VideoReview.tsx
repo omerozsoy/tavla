@@ -1,0 +1,102 @@
+import { useMemo, useState } from 'react'
+import type { LogEntry } from './MatchReport'
+import type { VideoTurn } from '../api'
+import { alignTurnsToLog } from './videoReview/align'
+import { groupByGame, editTurn, insertTurn, deleteTurn, swapPlayers } from './videoReview/turnsModel'
+import { riskBand, rowLabel } from './videoReview/rowView'
+import './VideoReview.css'
+
+type Props = {
+  jobId: number
+  turns: VideoTurn[]
+  log: LogEntry[]
+  names: string[] | null
+  matchLength: number | null
+  onClose: () => void
+}
+
+// TrackGammon 1:1 3-panelli düzelt editörü. Sol = düzenlenebilir hamle listesi (turns kaynak,
+// log risk-annotasyon). Orta = senkron video (Task 6). Sağ = tahta (Task 5).
+export default function VideoReview({ jobId, turns: initial, log, names, matchLength, onClose }: Props) {
+  const [turns, setTurns] = useState<VideoTurn[]>(initial)
+  const [sel, setSel] = useState(0)
+  const [editing, setEditing] = useState<number | null>(null)
+
+  const aligned = useMemo(() => alignTurnsToLog(turns, log), [turns, log])
+  const groups = useMemo(() => groupByGame(turns), [turns])
+  const nameW = names?.[0] || 'Beyaz'
+  const nameB = names?.[1] || 'Siyah'
+
+  const patch = (i: number, p: Partial<VideoTurn>) => setTurns((ts) => editTurn(ts, i, p))
+  const addAfter = (i: number) => { setTurns((ts) => insertTurn(ts, i + 1, { p: 'W', d: '', m: '' })); setEditing(i + 1) }
+  const remove = (i: number) => { setTurns((ts) => deleteTurn(ts, i)); if (sel >= turns.length - 1) setSel(Math.max(0, turns.length - 2)) }
+
+  return (
+    <div className="vr">
+      <div className="vr-head">
+        <h1>Video Düzelt {matchLength ? `· ${matchLength} puan` : ''}</h1>
+        <button type="button" className="vr-close" onClick={onClose}>Kapat</button>
+      </div>
+
+      <div className="vr-panels">
+        {/* SOL: düzenlenebilir hamle listesi */}
+        <div className="vr-list">
+          <div className="vr-names">
+            <span className="vr-name"><i className="vr-dot vr-dot--w" />{nameW}</span>
+            <button type="button" className="vr-swap" onClick={() => setTurns(swapPlayers)}>⇄ İsimleri değiştir</button>
+            <span className="vr-name">{nameB}<i className="vr-dot vr-dot--b" /></span>
+          </div>
+
+          {groups.map((g) => (
+            <div key={g.game} className="vr-game">
+              <div className="vr-game-sep">Oyun {g.game + 1}</div>
+              {g.turns.map(({ turn, index }) => {
+                const band = riskBand(aligned[index])
+                const { dice, move } = rowLabel(turn)
+                const isCube = turn.k === 'cube'
+                return (
+                  <div
+                    key={index}
+                    className={`vr-row vr-row--${band}${sel === index ? ' vr-row--sel' : ''}`}
+                    onClick={() => setSel(index)}
+                  >
+                    <i className={`vr-dot vr-dot--${turn.p === 'B' ? 'b' : 'w'}`} />
+                    {editing === index ? (
+                      <span className="vr-edit">
+                        <input className="vr-in vr-in--d" value={turn.d ?? ''} placeholder="zar"
+                          onChange={(e) => patch(index, { d: e.target.value })} />
+                        <input className="vr-in vr-in--m" value={turn.m ?? ''} placeholder="notasyon"
+                          onChange={(e) => patch(index, { m: e.target.value })} />
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setEditing(null) }}>✓</button>
+                      </span>
+                    ) : (
+                      <span className="vr-move">
+                        {!isCube && dice && <b className="vr-d">{dice}</b>}
+                        <span className="vr-m">{isCube ? (move || 'Küp') : (move || '—')}</span>
+                      </span>
+                    )}
+                    <span className="vr-actions">
+                      <button type="button" title="Düzenle" onClick={(e) => { e.stopPropagation(); setEditing(editing === index ? null : index) }}>✎</button>
+                      <button type="button" title="Sonrasına ekle" onClick={(e) => { e.stopPropagation(); addAfter(index) }}>＋</button>
+                      <button type="button" title="Sil" onClick={(e) => { e.stopPropagation(); remove(index) }}>🗑</button>
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+
+        {/* ORTA: senkron video (Task 6) */}
+        <div className="vr-video" data-job={jobId}>
+          <div className="vr-video-ph">Video (Task 6)</div>
+        </div>
+
+        {/* SAĞ: tahta (Task 5) */}
+        <div className="vr-board">
+          <div className="vr-board-ph">Tahta (Task 5)</div>
+        </div>
+      </div>
+    </div>
+  )
+}
