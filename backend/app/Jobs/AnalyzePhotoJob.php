@@ -44,12 +44,25 @@ class AnalyzePhotoJob implements ShouldQueue
      */
     public static function gnubgPosition(array $position): array
     {
+        $position['dice'] = self::validDice($position['dice'] ?? []);
+
         return array_merge([
             'off' => ['white' => 0, 'black' => 0],
             'score' => ['white' => 0, 'black' => 0],
             'matchLength' => 0,
             'crawford' => false,
         ], $position, ['plies' => 2]);
+    }
+
+    /**
+     * Gecerli atis TAM 2 zardir (1-6). Tek/eksik zar hamle degil KUP KARARIdir (zar atilmadan once).
+     * Tanima masada kalmis tek zari atis sanmasin -> bosalt, gnubg kup karari dondursun.
+     */
+    public static function validDice(array $dice): array
+    {
+        $d = array_values(array_filter($dice, fn ($v) => is_int($v) && $v >= 1 && $v <= 6));
+
+        return count($d) === 2 ? $d : [];
     }
 
     public function handle(RecognitionClient $recog, GnuBgClient $gnubg): void
@@ -72,6 +85,10 @@ class AnalyzePhotoJob implements ShouldQueue
 
         $debug = $result['debug'] ?? [];
         $position = $result['position'] ?? null;
+        if (is_array($position)) {
+            // Tek/eksik zar okumasini sakla-oncesi temizle (UI'da sahte tek zar gorunmesin; kup karari).
+            $position['dice'] = self::validDice($position['dice'] ?? []);
+        }
         $valid = (bool) ($debug['valid'] ?? false);
         $pa->fill(['debug' => $debug, 'position' => $position, 'valid' => $valid]);
 

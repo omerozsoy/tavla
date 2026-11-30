@@ -259,4 +259,15 @@ class PhotoAnalysisTest extends TestCase
         $this->assertNotContains($successCandidate->id, $ids); // basarili resimler listede YOK
         $this->assertNotContains($alreadyLabeled->id, $ids);   // eğitime hazir listede YOK
     }
+
+    public function test_single_or_missing_die_is_treated_as_cube_decision(): void
+    {
+        // Gecerli atis TAM 2 zar; tek zar (masada kalmis) atis degil -> gnubg'ye bos gider = kup karari
+        $this->assertSame([], AnalyzePhotoJob::validDice([2]));       // tek zar
+        $this->assertSame([], AnalyzePhotoJob::validDice([]));        // zar yok
+        $this->assertSame([], AnalyzePhotoJob::validDice([1, 2, 3])); // 3 zar (hatali)
+        $this->assertSame([5, 3], AnalyzePhotoJob::validDice([5, 3])); // gecerli atis korunur
+        $this->assertSame([4, 4], AnalyzePhotoJob::validDice([4, 4])); // cift (doubles) korunur
+        $this->assertSame([], AnalyzePhotoJob::gnubgPosition(['dice' => [2]])['dice']);
+    }
 }
