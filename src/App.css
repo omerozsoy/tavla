@@ -37982,10 +37982,15 @@ body.has-bottom-nav .to-top {
     flex: none;
   }
   /* BOARD TAM OTURSUN: doğal genişliği (~1.65×board-h) dar telefonu aşıp sağdan kesiliyordu.
-     --board-h'yi viewport genişliğine bağla (board ~1.65 en/boy) -> kenara sığar. Türev
-     geometri (.mrv-board kuralında) bundan yeniden hesaplanır. */
+     --board-h'yi viewport GENİŞLİĞİNE bağla (board ~1.65 en/boy) -> kenara sığar. Türev
+     geometri (.mrv-board kuralında) bundan yeniden hesaplanır.
+     ❗ Eski `min(100vh - 240px, ...)` yükseklik kısıtı KALDIRILDI: bazı cihazlarda (kısa/yanlış
+     raporlanan 100vh ör. in-app webview) 100vh dalı kazanıp board'u yarı-genişliğe düşürüyordu
+     (kullanıcı raporu: board çok küçük). Mobil düzen dikey SCROLL konteyneri (.mrv-grid
+     overflow-y:auto) olduğundan board'un viewport yüksekliğine SIĞMASI gerekmez -> salt
+     genişlik sürsün, board tam otursun, analiz altında kayar. */
   .mrv-board {
-    --board-h: max(160px, min(calc(100vh - 240px), calc((100vw - 20px) / 1.65)));
+    --board-h: max(160px, calc((100vw - 20px) / 1.65));
     padding: 8px 6px;
   }
   /* ÜSTTEKİ sıkışık XG özet tablosu mobilde okunamıyordu -> gizle; aynı veri "Maç Özeti"
