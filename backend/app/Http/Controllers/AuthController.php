@@ -1902,6 +1902,9 @@ class AuthController extends Controller
         $hasOppGnubgSplit = Schema::hasColumn('match_results', 'gnubg_opponent_checker_pr');
         // Listede LOG'un kendisini CEKME (buyuk); yalnizca var mi diye bak (has_log).
         $cols = ['id', 'won', 'opponent_rating', 'rating_before', 'rating_after', 'delta', 'match_length', 'pr', 'coins_after', 'created_at'];
+        if (Schema::hasColumn('match_results', 'pr_rating_bonus')) {
+            $cols[] = 'pr_rating_bonus'; // PR ×2 ödülü (delta bunu DAHİL eder); >0 -> istemci "×2" rozeti çizer
+        }
         if ($hasGnubg) {
             $cols[] = 'gnubg_pr';
         }
@@ -2001,10 +2004,11 @@ class AuthController extends Controller
         $oppLuckEmgByRoom = [];
         $oppLuckJokersByRoom = [];
         $oppPrByRoom = [];        // TEK-KAYNAK: rakibin KENDİ satırındaki otoriter gnubg_pr/checker/cube
+        $oppRatingByRoom = [];    // rakibin OTORİTER rating_after/delta: -(self delta) tahmini PR ×2 ödülünde yanlış
         if ($hasRoom) {
             $codes = $rows->pluck('room_code')->filter()->unique()->values()->all();
             if (! empty($codes)) {
-                $oppCols = ['room_code'];
+                $oppCols = ['room_code', 'rating_after', 'delta', 'rated'];
                 if ($hasMwc) {
                     $oppCols[] = 'luck_mwc';
                 }
@@ -2023,7 +2027,11 @@ class AuthController extends Controller
                 MatchResult::whereIn('room_code', $codes)
                     ->where('user_id', '!=', $me->id)
                     ->get($oppCols)
-                    ->each(function ($r) use (&$oppLuckMwcByRoom, &$oppLuckEmgByRoom, &$oppLuckJokersByRoom, &$oppPrByRoom, $hasMwc, $hasEmg, $hasJokers, $hasGnubg, $hasGnubgSplit) {
+                    ->each(function ($r) use (&$oppLuckMwcByRoom, &$oppLuckEmgByRoom, &$oppLuckJokersByRoom, &$oppPrByRoom, &$oppRatingByRoom, $hasMwc, $hasEmg, $hasJokers, $hasGnubg, $hasGnubgSplit) {
+                        $oppRatingByRoom[$r->room_code] = [
+                            'rating_after' => $r->rating_after !== null ? (int) $r->rating_after : null,
+                            'delta' => ($r->rated && $r->delta !== null) ? (int) $r->delta : null,
+                        ];
                         if ($hasMwc) {
                             $oppLuckMwcByRoom[$r->room_code] = $r->luck_mwc;
                         }
@@ -2064,11 +2072,17 @@ class AuthController extends Controller
                 'won' => (bool) $m->won,
                 'self_name' => $me->nickname,
                 'opponent_rating' => $m->opponent_rating,
+                // Rakibin OTORİTER maç-sonu rating/delta (karşı satırdan). -(self delta) tahmini
+                // PR ×2 ödülünde (sıfır-toplam DIŞI) yanlış: Ömer +12 iken rakip -6, -12 DEĞİL.
+                'opponent_rating_after' => ($hasRoom && $m->room_code) ? ($oppRatingByRoom[$m->room_code]['rating_after'] ?? null) : null,
+                'opponent_delta' => ($hasRoom && $m->room_code) ? ($oppRatingByRoom[$m->room_code]['delta'] ?? null) : null,
                 'opponent_name' => $hasOpp ? $m->opponent_name : null,
                 'opponent_pr' => $hasOpp ? $m->opponent_pr : null,
                 'rating_before' => $m->rating_before,
                 'rating_after' => $m->rating_after,
                 'delta' => $m->delta,
+                // PR ×2 ödülü: >0 ise delta'nın yarısı bu bonustur (base Elo + bonus). İstemci "×2" rozeti çizer.
+                'rating_bonus' => (Schema::hasColumn('match_results', 'pr_rating_bonus') && $m->pr_rating_bonus) ? (int) $m->pr_rating_bonus : null,
                 'match_length' => $m->match_length,
                 'pr' => $m->pr,
                 'coins_after' => $m->coins_after,

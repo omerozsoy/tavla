@@ -2195,6 +2195,18 @@ button[aria-disabled='true'],
   align-items: baseline;
   gap: 4px;
 }
+/* PR ×2 odulu rozeti: delta'nin yarisi PR bonusu oldugunu gorsel isaretler. */
+.mh-x2 {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--success-fg, #4caf7d);
+  background: color-mix(in srgb, var(--success-fg, #4caf7d) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--success-fg, #4caf7d) 32%, transparent);
+  border-radius: 5px;
+  padding: 0 4px;
+  margin-left: 4px;
+  white-space: nowrap;
+}
 /* Rating degisimi (sifir-toplamli): rating'in yaninda renkli (+ yesil / - kiremit). */
 .mh-card .mh-elo b {
   font-weight: 600;

@@ -432,9 +432,13 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
               // Sans: yalnız gnubg NATIVE MWC% — her oyuncu kendi tarafinda (istemci HAM luck kaldırıldı).
               const selfLuck = luckLabel(m.luck_mwc)
               const oppLuck = luckLabel(m.opponent_luck_mwc)
-              // Rating degisimi Elo sifir-toplamli: birine +N ise digerine -N. Rakip GERCEK
-              // puanli oyuncu ise (bot degil, delta != 0) rakip tarafinda -(self) goster.
-              const oppDelta = !isBot(oppName) && m.delta ? -m.delta : null
+              // Rakibin GERCEK maç-sonu delta/rating'i (karşı satırdan). PR ×2 ödülü sıfır-toplamı
+              // bozdugundan -(self delta) tahmini yanlisti (Ömer +12 iken rakip -6, -12 DEGIL).
+              // Otoriter yoksa (eski maç/veri eksik) eski tahmine düş.
+              const oppDelta = m.opponent_delta != null
+                ? m.opponent_delta
+                : (!isBot(oppName) && m.delta ? -m.delta : null)
+              const oppRating = m.opponent_rating_after ?? m.opponent_rating
               return (
                 <div
                   key={i}
@@ -467,7 +471,7 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
                               </span>
                             )}
                             <span className="mh-elo">
-                              {m.opponent_rating}
+                              {oppRating}
                               {oppDelta != null && (
                                 <b className={oppDelta >= 0 ? 'good' : 'bad'}> {oppDelta >= 0 ? '+' : ''}{oppDelta}</b>
                               )}
@@ -511,6 +515,9 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
                             <span className="mh-elo">
                               {m.rating_after}
                               <b className={m.delta >= 0 ? 'good' : 'bad'}> {m.delta >= 0 ? '+' : ''}{m.delta}</b>
+                              {m.rating_bonus ? (
+                                <span className="mh-x2" title={t('mh.prBonus')}>×2</span>
+                              ) : null}
                             </span>
                           </span>
                         </span>
@@ -540,6 +547,11 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
                           <b className={m.delta >= 0 ? 'good' : 'bad'}>
                             ({m.delta >= 0 ? '+' : ''}{m.delta})
                           </b>
+                          {m.rating_bonus ? (
+                            <span className="mh-x2" title={t('mh.prBonus')}>
+                              ×2 (+{m.delta - m.rating_bonus} {t('mh.prBonusBase')} +{m.rating_bonus} PR)
+                            </span>
+                          ) : null}
                         </span>
                       </div>
                       {m.coins_after != null && (

@@ -1046,11 +1046,16 @@ export interface MyMatch {
   // Yalniz TAKMA AD (gizlilik: ad soyad API'den donmez).
   self_name?: string | null
   opponent_rating: number
+  // Rakibin OTORİTER maç-sonu rating/delta; -(self delta) tahmini PR ×2 ödülünde yanlıştı.
+  opponent_rating_after?: number | null
+  opponent_delta?: number | null
   opponent_name?: string | null
   opponent_pr?: number | null
   rating_before: number
   rating_after: number
   delta: number
+  // PR ×2 ödülü: >0 ise delta'nın yarısı bu bonustur (base Elo + eşit bonus). Rozet için.
+  rating_bonus?: number | null
   match_length?: number | null
   pr?: number | null
   coins_after?: number | null

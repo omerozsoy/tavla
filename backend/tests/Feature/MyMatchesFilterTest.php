@@ -58,6 +58,39 @@ class MyMatchesFilterTest extends TestCase
         $this->assertCount(5, $this->getJson('/api/me/matches')->assertOk()->json('matches'));
     }
 
+    // PR ×2 ödülü sıfır-toplamı bozar: kazanan +12 (base 6 + ödül 6) iken kaybeden -6'dır, -12 DEĞİL.
+    // Liste rakip tarafını -(self delta) TAHMİN ederse -12 gösterirdi -> karşı satırdan OTORİTER çek.
+    public function test_opponent_delta_is_authoritative_not_negated_self(): void
+    {
+        $me = $this->user();
+        $opp = User::create([
+            'first_name' => 'Vel', 'last_name' => 'T', 'country' => '',
+            'nickname' => 'vel', 'email' => 'vel@example.com',
+            'password' => bcrypt('secret123'), 'email_verified_at' => now(),
+        ]);
+        // Kazanan (ben): +12 = base 6 + PR ×2 ödülü 6. pr_rating_bonus fillable DEĞİL -> forceFill.
+        $mine = MatchResult::create([
+            'user_id' => $me->id, 'won' => true, 'opponent_rating' => 1593, 'opponent_name' => 'vel',
+            'rating_before' => 1894, 'rating_after' => 1906, 'delta' => 12, 'rated' => true,
+            'match_length' => 5, 'match_type' => 'match', 'room_code' => 'DUO',
+        ]);
+        $mine->forceFill(['pr_rating_bonus' => 6])->save();
+        // Kaybeden (rakip): GERÇEK -6 (ödül kaybedene dokunmaz) -> -12 OLMAMALI.
+        MatchResult::create([
+            'user_id' => $opp->id, 'won' => false, 'opponent_rating' => 1894, 'opponent_name' => 'ali',
+            'rating_before' => 1593, 'rating_after' => 1587, 'delta' => -6, 'rated' => true,
+            'match_length' => 5, 'match_type' => 'match', 'room_code' => 'DUO',
+        ]);
+        Sanctum::actingAs($me);
+
+        $row = collect($this->getJson('/api/me/matches')->assertOk()->json('matches'))
+            ->firstWhere('room_code', 'DUO');
+        $this->assertSame(12, $row['delta']);
+        $this->assertSame(6, $row['rating_bonus'], 'PR ×2 ödülü rozet için dönmeli');
+        $this->assertSame(-6, $row['opponent_delta'], 'rakip delta OTORİTER (-6), -(self)=-12 DEĞİL');
+        $this->assertSame(1587, $row['opponent_rating_after'], 'rakip maç-sonu rating otoriter');
+    }
+
     // MEZAR TAŞI: analiz bitmiş ama PR üretmemiş (çok kısa/terk) maç -> has_log=FALSE (liste baştan
     // "analiz yok" notu, boşa tıklatma). Gerçek log'lu / henüz analiz edilmemiş maç -> has_log=TRUE.
     public function test_gravestone_match_reports_no_log(): void

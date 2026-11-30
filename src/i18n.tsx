@@ -861,6 +861,8 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'mh.dPr': 'Hata oranı (PR)',
   'mh.dLuck': 'Şans',
   'mh.dRating': 'Rating',
+  'mh.prBonus': 'PR ×2 ödülü: rakibinden daha iyi oynadığın için kazancın iki katına çıktı',
+  'mh.prBonusBase': 'normal',
   'mh.dVs': 'Rakip',
   'mh.dOppPr': 'Rakip PR',
   'mh.analyze': 'Analiz',
