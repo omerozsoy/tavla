@@ -50,6 +50,7 @@ use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TournamentAdController;
 use App\Http\Controllers\TournamentController;
 use App\Http\Controllers\VerificationController;
+use App\Http\Controllers\VideoAnalysisController;
 use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureEmailVerified;
 use App\Http\Middleware\EnsurePremium;
@@ -281,6 +282,9 @@ Route::middleware(['auth:sanctum', EnsureActiveAccount::class])->group(function 
     Route::post('/photo-analysis', [PhotoAnalysisController::class, 'store'])
         ->middleware('throttle:10,1,photo-analysis');
     Route::get('/photo-analysis/{photoAnalysis}', [PhotoAnalysisController::class, 'show']);
+    // Video Maç Analizi (TrackGammon 1:1): fiziksel-tahta videosu yükle -> geometri -> .mat -> analiz.
+    Route::post('/video/upload', [VideoAnalysisController::class, 'store'])
+        ->middleware('throttle:10,1,video-upload');
     // Kullanici ayarlari (kup deger/sahip + mac uzunluk/skor/crawford) -> ayni konum gnubg'ye yeniden
     Route::post('/photo-analysis/{photoAnalysis}/settings', [PhotoAnalysisController::class, 'settings'])
         ->middleware('throttle:30,1,photo-settings');
