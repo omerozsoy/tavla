@@ -428,12 +428,15 @@ export interface VideoJobRow {
   created_at: string
 }
 
-/** Düzenlenebilir kaynak tur (editör): p=W/B, d=zar ("31"), m=notasyon, t=saniye zaman damgası. */
+/** Düzenlenebilir kaynak tur (editör): p=W/B, d=zar ("31"), m=notasyon, t=saniye zaman damgası,
+ * k=tür ('cube'=küp kararı; yoksa hamle), s=turnsPlayed (segmentasyon). */
 export interface VideoTurn {
   p: string
   d?: string
   m?: string
   t?: number
+  k?: string
+  s?: number
 }
 
 export interface VideoJobDetail {
@@ -518,10 +521,10 @@ export async function videoAnalyze(id: number): Promise<{ status: VideoStatus; a
   return req(`/video/${id}/analyze`, { method: 'POST' })
 }
 
-/** İnceleme düzeltmesi: düzeltilmiş kompakt turlar -> .mat yeniden + sürüm +1 + yeniden analiz. */
+/** İnceleme düzeltmesi: düzeltilmiş turlar (t=zaman damgası dahil) -> .mat yeniden + sürüm + analiz. */
 export async function videoCorrect(
   id: number,
-  turns: Array<{ p: string; d?: string; m?: string; k?: string; s?: number }>,
+  turns: VideoTurn[],
 ): Promise<{ status: VideoStatus; analysis: MatReview }> {
   return req(`/video/${id}/correct`, { method: 'POST', body: JSON.stringify({ turns }) })
 }
