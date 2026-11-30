@@ -143,14 +143,19 @@ class MatchResult extends Model
         }
         $myLog = is_array($mine) && is_array($mine['log'] ?? null) ? $mine['log'] : [];
         $matchLen = max(1, (int) ($this->match_length ?? 1));
-        // Money oyunu (bahisli, CANLI küp): .mat money-session ("0 point match") kurulmalı -> gnubg
-        // küpü canlı + gammon sayar (aksi halde ölü-küp sanıp ÇÖP PR üretir). Bkz MatSerializer isMoney.
-        // coin (bahisli) = canlı-küp para oyunu: match_length NOMİNAL, çok-oyunlu kümülatif skor onu
-        // AŞABİLİR -> "N point match" kurulursa gnubg MET tablo-DIŞI skorda sentinel equity (99999)
-        // döndürür -> küp kaybı ~99998 -> PR patlar (player raporu MCX6B 2026-11-29). Bu yüzden coin
-        // DAİMA money (AuthController canlı-PR yolu da coin=money sayar — tek tanım, tutarlı).
-        $isMoney = $this->match_type === 'coin'
-            || ((int) ($this->match_length ?? 0) <= 1 && (int) ($this->stake ?? 0) > 0);
+        // Money oyunu (bahisli, CANLI küp): .mat money-session ("0 point match") -> gnubg küpü canlı +
+        // gammon sayar. AMA coin (bahisli) maçlar İKİ türdür — hepsini money saymak YANLIŞ:
+        //  (a) N-puanlık ranked/normal maça coin YAN-bahsi (bet_pct) — SABİT match_length, Crawford,
+        //      nihai skor length'i AŞMAZ (7-6 gibi). BOUNDED match -> "N point match" serialize edilmeli;
+        //      aksi halde 6-6 (DMP, ÖLÜ küp) gibi skorlarda gnubg olmayan "katlamadın" hatası UYDURUR
+        //      (kartal82 raporu 59388: 6-6 DMP oyununda 11 sahte missed-double; "N point match"te 0).
+        //  (b) sınırsız money/coin oturumu — match_length NOMİNAL, kümülatif skor onu AŞAR (16-0 gibi).
+        //      "N point match" kurulursa gnubg MET tablo-DIŞI skorda sentinel equity (99999) -> PR patlar
+        //      (MCX6B 2026-11-29). Bu yüzden money ("0 point match") serialize edilmeli.
+        // Ayırt edici: nihai skor match_length'i AŞIYOR mu (money) yoksa İÇİNDE mi kalıyor (bounded).
+        $isStaked = $this->match_type === 'coin' || (int) ($this->stake ?? 0) > 0;
+        $maxScore = max((int) $this->score_self, (int) $this->score_opp);
+        $isMoney = $isStaked && ($matchLen <= 1 || $maxScore > $matchLen);
 
         $selfName = $this->user?->nickname ?: 'Oyuncu';
         $oppName = $this->opponent_name ?: 'Rakip';

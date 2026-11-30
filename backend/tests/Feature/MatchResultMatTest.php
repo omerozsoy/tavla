@@ -48,11 +48,11 @@ class MatchResultMatTest extends TestCase
     }
 
     /**
-     * coin (bahisli, canlı-küp para oyunu) maçı match_length>1 olsa bile money ("0 point match")
-     * serialize edilmeli — yoksa çok-oyunlu kümülatif skor match_length'i aşınca gnubg MET tablo-dışı
-     * sentinel equity (99999) döndürüp PR'ı patlatır (MCX6B regresyonu 2026-11-29).
+     * SINIRSIZ coin/money oturumu (kümülatif skor match_length'i AŞAR, ör. 16-0 nominal 9pt) money
+     * ("0 point match") serialize edilmeli — yoksa gnubg MET tablo-dışı sentinel equity (99999)
+     * döndürüp PR'ı patlatır (MCX6B regresyonu 2026-11-29).
      */
-    public function test_coin_match_serializes_as_money_even_with_match_length(): void
+    public function test_unbounded_coin_session_serializes_as_money(): void
     {
         $mr = MatchResult::create([
             'user_id' => User::factory()->create()->id,
@@ -64,6 +64,8 @@ class MatchResultMatTest extends TestCase
             'delta' => 12,
             'match_length' => 9,
             'match_type' => 'coin',
+            'score_self' => 16, // kümülatif skor match_length'i AŞMIŞ -> sınırsız money oturumu
+            'score_opp' => 0,
             'log' => json_encode([
                 'hc' => 'white',
                 'log' => [
@@ -77,6 +79,40 @@ class MatchResultMatTest extends TestCase
 
         $this->assertStringContainsString('0 point match', $mat);
         $this->assertStringNotContainsString('9 point match', $mat);
+    }
+
+    /**
+     * BOUNDED coin maçı — N-puanlık ranked maça coin YAN-bahsi (bet_pct); nihai skor match_length
+     * İÇİNDE kalır (7-6). "N point match" serialize edilmeli (money DEĞİL) ki 6-6 (DMP, ölü küp) gibi
+     * skorlarda gnubg sahte "katlamadın" hatası üretmesin (kartal82 raporu 59388, 2026-11-30).
+     */
+    public function test_bounded_coin_match_serializes_as_n_point_match(): void
+    {
+        $mr = MatchResult::create([
+            'user_id' => User::factory()->create()->id,
+            'won' => true,
+            'opponent_name' => 'Rakip',
+            'opponent_rating' => 1500,
+            'rating_before' => 1500,
+            'rating_after' => 1512,
+            'delta' => 12,
+            'match_length' => 7,
+            'match_type' => 'coin', // bet_pct yan-bahsi -> match_type='coin' ama maç BOUNDED
+            'score_self' => 7,      // nihai skor match_length'i AŞMAZ -> gerçek N-puanlık maç
+            'score_opp' => 6,
+            'log' => json_encode([
+                'hc' => 'white',
+                'log' => [
+                    ['player' => 'white', 'notation' => '8/5 6/5', 'dice' => [3, 1], 'seq' => 0],
+                    ['player' => 'black', 'notation' => '24/21 13/11', 'dice' => [3, 2], 'seq' => 0],
+                ],
+            ]),
+        ]);
+
+        $mat = $mr->matText();
+
+        $this->assertStringContainsString('7 point match', $mat);
+        $this->assertStringNotContainsString('0 point match', $mat);
     }
 
     public function test_mattext_empty_when_no_log(): void
