@@ -12231,6 +12231,26 @@ export default function App() {
 
   // Video Analiz: GERCEK SAYFA (page-host) — foto-analiz deseni.
   if (videoAnalizOpen) {
+    // Deep-link korumasi: menu admin'e gizli (handler undefined) ama non-admin URL'i tahmin
+    // edebilir. Guvenlik backend'de (tum /api/video admin-gate -> 403); burasi yalniz UX notu.
+    // REACTIVE: cold-load'da user null iken sayfa acik kalir (admin bozulmaz), user cozulunce
+    // non-admin'e not gosterilir (applyFromPath'teki bir-seferlik is_admin kontrolu bayat user'da
+    // guvenilmezdi — bitisik foto-duzelt notu). Backend 403 ile veri yine sizmaz.
+    if (user && !user.is_admin) {
+      return (
+        <LobbyLayout {...lobbyChrome} trailing={lobbyTrailing}>
+          <div className="page-host">
+            <div className="va">
+              <div className="va-head">
+                <h1>{menuTitle('videoAnaliz')}</h1>
+                <button type="button" className="va-close" onClick={() => { setVideoAnalizOpen(false); setHome(true) }}>Kapat</button>
+              </div>
+              <p className="va-err">Bu bölüm yalnızca yöneticilere açıktır.</p>
+            </div>
+          </div>
+        </LobbyLayout>
+      )
+    }
     return (
       <LobbyLayout {...lobbyChrome} trailing={lobbyTrailing}>
         <div className="page-host">
