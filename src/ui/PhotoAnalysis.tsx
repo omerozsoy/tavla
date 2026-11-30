@@ -384,6 +384,9 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
   // kazanma olasiliklari doner -> bu da gecerli sonuc.
   const cantDouble = !!cube && !cube.proper && !!evalv && evalv.length >= 5
   const offer = result?.position?.cube_offer ?? null
+  // Fotografi ceken KOYU pul oynuyor mu (yonelim). Motor 'white' DAIMA ceken; youDark ise cekenin
+  // pullari gorsel KOYU (swapStones) -> ACIK/beyaz pullar RAKIP demektir. Kup cipleri rengi buna gore esler.
+  const youDark = result?.debug?.photographer === 'dark'
   // gnubg olasiliklari SIRASI GELENIN (cekilmis kupte cekenin) bakisindan -> fotografi cekene cevir
   const myView = result?.position?.turn === 'black' && evalv && evalv.length >= 5
   const myWin = evalv && evalv.length >= 5 ? (myView ? 1 - evalv[0] : evalv[0]) : null
@@ -796,25 +799,32 @@ export default function PhotoAnalysis({ onClose, titleOverride }: { onClose: () 
                 </div>
                 <div className="photo-cubectl-row">
                   <div className="photo-cube-chips photo-cube-chips-who">
-                    {(
-                      [
-                        ['center', t('photo.cubeCenter')],
-                        ['mine', t('photo.cubeMine')],
-                        ['opp', t('photo.cubeOpp')],
-                        ['offer_me', t('photo.cubeOfferMe')],
-                        ['offer_opp', t('photo.cubeOfferOpp')],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        disabled={cubeBusy}
-                        className={`photo-cube-chip${cubeModeOf(result!.position).mode === mode ? ' on' : ''}`}
-                        onClick={() => changeCube({ mode })}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                    {(() => {
+                      // Fiziksel pul rengiyle sec: "Beyaz/Siyah". Iceride yonelime gore motor sahibine (sen/
+                      // rakip) ve cekene (offer_me/offer_opp) eslenir. light===!youDark -> acik pullar cekende.
+                      const own = (light: boolean): CubeMode => (light === !youDark ? 'mine' : 'opp')
+                      const off = (light: boolean): CubeMode => (light === !youDark ? 'offer_me' : 'offer_opp')
+                      const chips: Array<{ mode: CubeMode; label: string; dark?: boolean }> = [
+                        { mode: 'center', label: t('photo.cubeCenter') },
+                        { mode: own(true), label: t('photo.cubeOwnLight') },
+                        { mode: own(false), label: t('photo.cubeOwnDark'), dark: true },
+                        { mode: off(true), label: t('photo.cubeOfferLight') },
+                        { mode: off(false), label: t('photo.cubeOfferDark'), dark: true },
+                      ]
+                      const cur = cubeModeOf(result!.position).mode
+                      return chips.map(({ mode, label, dark }) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          disabled={cubeBusy}
+                          className={`photo-cube-chip${cur === mode ? ' on' : ''}`}
+                          onClick={() => changeCube({ mode })}
+                        >
+                          {mode !== 'center' && <span className={`photo-pip-dot${dark ? ' dark' : ''}`} />}
+                          {label}
+                        </button>
+                      ))
+                    })()}
                   </div>
                 </div>
               </div>
