@@ -32,6 +32,10 @@ _FIXTURE = os.path.join(os.path.dirname(__file__), "..", "fixtures", "sample.mat
 with open(_FIXTURE, encoding="utf-8") as _f:
     SAMPLE_MAT = _f.read()
 
+_CUBE_FIXTURE = os.path.join(os.path.dirname(__file__), "..", "fixtures", "sample_cube_score.mat")
+with open(_CUBE_FIXTURE, encoding="utf-8") as _f:
+    CUBE_SCORE_MAT = _f.read()
+
 EXPECTED_WHITE_PR = 31.64
 
 
@@ -157,6 +161,34 @@ def test_pr_from_review_log_matches_expected():
     log = contract.reviewmatch_response(SAMPLE_MAT, 2, None)["log"]
     pr = pr_from_review_log(log, "white")["pr"]
     assert abs(pr - EXPECTED_WHITE_PR) < 0.5, f"white PR={pr} expected~{EXPECTED_WHITE_PR}"
+
+
+def test_cube_response_uses_doubler_score_frame():
+    """REGRESSION: a cube RESPONSE (take/drop) must evaluate the equities in the
+    DOUBLER's match-score frame, not the responder's.
+
+    sample_cube_score.mat game 2 starts at white=2, black=0 (needs 3 vs 5). White
+    doubles, Black takes. The engine builds the doubler's board for both the
+    offer and the response, so the three doubler-perspective equities MUST be
+    identical — the responder's own score must not leak in. Pre-fix the take
+    passed the responder's (0,2) scores into analyze/_match_cube_equities while
+    flipping the board to the doubler, skewing doubleTake (0.07561 vs 0.10454).
+    """
+    log = contract.reviewmatch_response(CUBE_SCORE_MAT, 2, None)["log"]
+    offers = [e for e in log if e.get("cube", {}).get("chosen") == "double"]
+    takes = [e for e in log if e.get("cube", {}).get("chosen") == "take"]
+    assert offers and takes, f"expected a double+take in log; got {log}"
+    off_eq = offers[0]["cube"]["equities"]
+    take_eq = takes[0]["cube"]["equities"]
+    # Same position + same doubler frame => identical doubler-perspective equities.
+    assert math.isclose(take_eq["doubleTake"], off_eq["doubleTake"], abs_tol=1e-6), (
+        f"take doubleTake={take_eq['doubleTake']} must match offer "
+        f"doubleTake={off_eq['doubleTake']} (doubler's score frame)")
+    assert math.isclose(take_eq["noDouble"], off_eq["noDouble"], abs_tol=1e-6)
+    # Anchor to the engine's own x_mwc at the doubler's TRUE need (white needs 3):
+    # the pre-fix buggy value (~0.07561, black's need=5 frame) is excluded.
+    assert take_eq["doubleTake"] > 0.09, (
+        f"doubleTake={take_eq['doubleTake']} looks like the responder's frame")
 
 
 def test_progress_key_degrades_without_devshm(tmp_path):

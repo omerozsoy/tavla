@@ -445,10 +445,16 @@ def _cube_entry(xs, board, color, chosen, match_len, score_a, score_b, cube_val,
     """
     is_response = chosen in ("take", "drop")
     mover_color = ("X" if color == "O" else "O") if is_response else color
+    # For a response the board flips to the DOUBLER (mover); the scores must flip
+    # with it so score_a corresponds to X (= the doubler). The caller passes the
+    # responder's scores (score_a = acting player's), so swap when is_response —
+    # else (match-play, unequal scores) doubleTake is computed against the wrong
+    # need and the take/drop cube loss skews.
+    sa, sb = (score_b, score_a) if is_response else (score_a, score_b)
     X, O = xs._xe.physical_to_own(board, mover_color)
-    r = xs.analyze(X, O, cube_val, 0, match_len, score_a, score_b, crawford)
+    r = xs.analyze(X, O, cube_val, 0, match_len, sa, sb, crawford)
     if match_len > 0 and not crawford:
-        equities = _match_cube_equities(xs, r, match_len - score_a, match_len - score_b, cube_val)
+        equities = _match_cube_equities(xs, r, match_len - sa, match_len - sb, cube_val)
     else:
         equities = _money_cube_equities(float(r["cubeless"]), float(r["win"]))
     player = "white" if color == "O" else "black"
