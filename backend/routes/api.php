@@ -164,6 +164,9 @@ Route::middleware('throttle:120,1,iap-webhook')->post('/iap/revenuecat/webhook',
 // Shopier ödeme callback'i (server-to-server). CSRF'siz; imza Shopier::verifyCallback ile doğrulanır.
 // Başarılıysa ödeme atomik settle edilir (idempotent). HALKA AÇIK rota. Shopier paneline bu URL girilir.
 Route::middleware('throttle:60,1,shopier-callback')->post('/pay/shopier/callback', [ShopierController::class, 'callback'])->name('pay.shopier.callback');
+// Paycell bildirimi (server-to-server). CSRF'siz; imza doğrulama + settle Paycell dökümanı gelince eklenir
+// (⚠ VERIFY PaycellController). Paycell paneline girilen Notification URL: /api/pay/paycell/callback
+Route::middleware('throttle:60,1,paycell-callback')->post('/pay/paycell/callback', [\App\Http\Controllers\PaycellController::class, 'callback'])->name('pay.paycell.callback');
 Route::middleware('throttle:120,1,tourn-read')->get('/tournaments/{tournament}', [TournamentController::class, 'show']); // acik poll + autoStartDue -> IP basi sinir
 Route::middleware('throttle:120,1,tourn-read')->get('/tournaments/{tournament}/viewers', [TournamentController::class, 'viewers']); // suren maclarin izleyici sayilari (hafif poll)
 Route::get('/clubs', [ClubController::class, 'index']);
