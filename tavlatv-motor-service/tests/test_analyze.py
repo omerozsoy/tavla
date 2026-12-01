@@ -156,3 +156,26 @@ def test_black_played_loss_match_emg():
         }
     )["played"]["loss"]
     assert match != money, "black-turn EMG loss should differ from money loss"
+
+
+def test_diced_played_loss_cube_dict():
+    """#1 fix: cube sent as dict {value, owner} must not TypeError in diced branch.
+
+    Production sends cube as {"value": N, "owner": "white"|"black"}.
+    Before the fix, `int({"value":2,...})` raised TypeError → played.loss=None/400.
+    After the fix, _cube_value extracts the integer and EMG is computed normally.
+    """
+    res = analyze_response(
+        {
+            **POS,
+            "dice": [6, 5],
+            "matchLength": 7,
+            "score": {"white": 0, "black": 0},
+            "cube": {"value": 2, "owner": "white"},
+            "playedSteps": SUBOPTIMAL_STEPS,
+        }
+    )
+    assert res["played"] is not None, "played should be matched"
+    assert res["played"]["loss"] is not None, "loss must not be None when cube is a dict"
+    assert isinstance(res["played"]["loss"], float), "loss must be a float EMG value"
+    assert res["played"]["loss"] >= 0, "EMG loss must be non-negative"

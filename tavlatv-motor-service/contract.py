@@ -144,6 +144,14 @@ def _money_cube_equities(cubeless, win):
     return {"noDouble": 0.5, "doubleTake": dt, "doublePass": 1.0}
 
 
+def _cube_value(pos: dict) -> int:
+    """Extract integer cube value from pos, tolerating both dict and int forms."""
+    cube = pos.get("cube") or {}
+    if isinstance(cube, dict):
+        return int(cube.get("value", 1) or 1)
+    return int(cube or 1)
+
+
 def _diceless_response(pos: dict, t0: float) -> dict:
     """Diceless /analyze: position evaluate (5-cumulative) + cube equities.
 
@@ -152,8 +160,7 @@ def _diceless_response(pos: dict, t0: float) -> dict:
     xs = _engine()
     X, O = structured_to_own(pos)
 
-    cube = pos.get("cube") or {}
-    cube_value = int(cube.get("value", pos.get("cube", 1)) or 1) if isinstance(cube, dict) else 1
+    cube_value = _cube_value(pos)
     match_len = int(pos.get("matchLength", 0) or 0)
     turn = pos.get("turn", "white")
     opp = "black" if turn == "white" else "white"
@@ -233,7 +240,7 @@ def analyze_response(pos: dict) -> dict:
             match_len = int(pos.get("matchLength", 0) or 0)
             if match_len > 0:
                 score = pos.get("score") or {}
-                cube = int(pos.get("cube", 1) or 1)
+                cube = _cube_value(pos)
                 # score_a = on-roll (X=turn) player's score, score_b = opponent
                 opp = "black" if turn == "white" else "white"
                 loss = _emg_loss(
@@ -501,6 +508,8 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
 
     log = []
     crawford = False  # ponytail: Crawford not tracked in .mat text; money cube still sane
+    # TODO(faz-2): derive Crawford from match length + game_scores (already parsed) —
+    # §6.2 makes reviewmatch authoritative for cube PR
     for gi, g in enumerate(games):
         board = eng.opening()
         cube_val = 1

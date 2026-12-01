@@ -12,6 +12,8 @@ Type=simple
 #   (tavlatv_server.py + engine/* + met.py vs.). shared/tavlatv-motor/ gibi.
 # TAVLATV_MOTOR_PORT: varsayılan 8110; havuz kurulumda port başına bir instance.
 Environment=TAVLATV_MOTOR_PORT=8110
+# TODO(deploy): Gerçek provizyonda bu değer inline commit yerine
+#   EnvironmentFile=/etc/tavlatv-motor/secrets.env içinden okunmalı.
 Environment=GNUBG_SECRET=CHANGE_ME_UZUN_RASTGELE
 Environment=TAVLATV_MOTOR_PATH=/home/tavla/shared/tavlatv-motor
 # WorkingDirectory: servis Python dosyalarının dizini (adapter.py, contract.py …).
