@@ -30,6 +30,7 @@ class VideoJob extends Model
     protected $fillable = [
         'user_id', 'title', 'winner', 'loser', 'match_length', 'path', 'frame_path', 'optimized_path',
         'geometry', 'status', 'progress', 'mat_text', 'turns', 'analysis', 'version', 'match_id', 'error',
+        'review_status', 'trained_at', 'reported_at',
     ];
 
     protected $casts = [
@@ -39,6 +40,8 @@ class VideoJob extends Model
         'match_length' => 'integer',
         'progress' => 'integer',
         'version' => 'integer',
+        'trained_at' => 'datetime',
+        'reported_at' => 'datetime',
     ];
 
     protected $attributes = [
@@ -61,6 +64,16 @@ class VideoJob extends Model
     public function scopeForUser(Builder $query, User $user): Builder
     {
         return $query->where('user_id', $user->id);
+    }
+
+    /**
+     * Eğitime hazır: İncele'de admin düzeltti (review_status='labeled') + henüz crop'a aktarılmadı
+     * (trained_at null). Etiket kaynağı = mat_text (correct her zaman doldurur) + geometry + video.
+     * ExportVideoLabels bunları işler. (Foto PhotoAnalysis::scopeTrainReady ikizi.)
+     */
+    public function scopeTrainReady(Builder $query): Builder
+    {
+        return $query->where('review_status', 'labeled')->whereNull('trained_at');
     }
 
     public function user(): BelongsTo
