@@ -2,15 +2,24 @@
 
 namespace App\Providers;
 
+use App\Jobs\MotorShadowPrJob;
+use App\Jobs\WarmMatchAnalysisJob;
+use App\Support\Alert;
+use App\Support\Brand;
+use App\Support\ImageOptimizer;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\FileUpload;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -30,23 +39,23 @@ class AppServiceProvider extends ServiceProvider
         // A-32: panel görsel yüklemeleri yalnız raster türler. FileUpload::image() "image/*" kabul eder
         // (SVG dahil); /uploads aynı kökenden servis edildiği için betik içeren SVG diğer yöneticilerin
         // oturumunda çalışabilirdi. Kural EK'tir (->image() sonrası da geçerli).
-        \Filament\Forms\Components\FileUpload::configureUsing(
-            fn (\Filament\Forms\Components\FileUpload $c) => $c->rule('mimes:png,jpg,jpeg,webp,gif')
+        FileUpload::configureUsing(
+            fn (FileUpload $c) => $c->rule('mimes:png,jpg,jpeg,webp,gif')
         );
         // Panel görsel yüklemelerini otomatik küçült: alanda ->optimizeOnUpload('dir') çağrılınca
         // yüklenen görsel ≤1920px WebP'ye (~2 MB -> ~150 KB) sıkıştırılıp saklanır (sayfalar hızlanır;
         // og:image JPEG'e SeoMeta::ogVariant çevirir). GD yoksa/hata olursa orijinal (ImageOptimizer
         // fallback) -> yükleme KIRILMAZ. TAHTA (BoardDesign) alanlarına EKLENMEZ: hassas şeffaflık/kırpma.
-        \Filament\Forms\Components\FileUpload::macro('optimizeOnUpload', function (string $dir, int $maxW = 1920, int $quality = 82) {
-            /** @var \Filament\Forms\Components\FileUpload $this */
-            return $this->saveUploadedFileUsing(fn (\Livewire\Features\SupportFileUploads\TemporaryUploadedFile $file) => app(\App\Support\ImageOptimizer::class)
+        FileUpload::macro('optimizeOnUpload', function (string $dir, int $maxW = 1920, int $quality = 82) {
+            /** @var FileUpload $this */
+            return $this->saveUploadedFileUsing(fn (TemporaryUploadedFile $file) => app(ImageOptimizer::class)
                 ->store($file, 'uploads', $dir, $maxW, $quality));
         });
         // SPONSOR LOGOLARI vb.: yüklenen görseli SABİT KARE şeffaf tuvale ortalar (contain, normalize)
         // -> tüm logolar eşit boyutta görünür. Alanda ->padOnUpload('sponsor') çağrılır.
-        \Filament\Forms\Components\FileUpload::macro('padOnUpload', function (string $dir, int $size = 400, float $innerPct = 0.9) {
-            /** @var \Filament\Forms\Components\FileUpload $this */
-            return $this->saveUploadedFileUsing(fn (\Livewire\Features\SupportFileUploads\TemporaryUploadedFile $file) => app(\App\Support\ImageOptimizer::class)
+        FileUpload::macro('padOnUpload', function (string $dir, int $size = 400, float $innerPct = 0.9) {
+            /** @var FileUpload $this */
+            return $this->saveUploadedFileUsing(fn (TemporaryUploadedFile $file) => app(ImageOptimizer::class)
                 ->storePadded($file, 'uploads', $dir, $size, $innerPct));
         });
         // Livewire gecici yukleme klasorunu garanti et. Windows'ta klasor yoksa
@@ -62,9 +71,9 @@ class AppServiceProvider extends ServiceProvider
         // damgası bırakır. ServiceStatus paneli bunu okur -> backfill'de yüzlerce iş birikse bile
         // "en eski iş > 90sn" YANLIŞ-alarmı yerine gerçek süreç canlılığına bakar (worker ölürse
         // heartbeat bayatlar -> kırmızı). looping her worker turunda (~sleep aralığı) tetiklenir.
-        \Illuminate\Support\Facades\Queue::looping(function () {
+        Queue::looping(function () {
             try {
-                \Illuminate\Support\Facades\Cache::put('queue:worker:heartbeat', time(), now()->addMinutes(10));
+                Cache::put('queue:worker:heartbeat', time(), now()->addMinutes(10));
             } catch (\Throwable $e) {
                 // best-effort (cache down ise sessiz geç)
             }
@@ -74,7 +83,7 @@ class AppServiceProvider extends ServiceProvider
         // sonrası işler vb.) admin'e e-posta + WhatsApp. Merkezi -> tek yerden tüm job'lar kapsanır.
         // Spam-önleyici: 15 dk'da bir (tekil job hatası yağmuru olmasın). Alert kanalları ayarsızsa
         // yalnız loglar. \App\Support\Alert = 'her aşama' için ortak hook.
-        \Illuminate\Support\Facades\Queue::failing(function ($event) {
+        Queue::failing(function ($event) {
             try {
                 $job = method_exists($event->job, 'resolveName') ? $event->job->resolveName() : 'job';
                 // BEST-EFFORT job'ları ATLA (cache'ten ÖNCE -> gerçek job hatasının 15dk alarm penceresini
@@ -82,20 +91,25 @@ class AppServiceProvider extends ServiceProvider
                 // restart/yavaşlamasında WithoutOverlapping kilidi 2dk'yı aşınca retryUntil expire ->
                 // MaxAttempts ile düşer (BEKLENEN + zararsız; maç-sonu job telafi eder). deploy.sh gnubg
                 // restart'ında toplu düşüp alarm spam'i yapıyordu -> bu job'ın başarısızlığı alarm DEĞİL.
-                if ($job === \App\Jobs\WarmMatchAnalysisJob::class) {
+                if ($job === WarmMatchAnalysisJob::class) {
                     return;
                 }
-                if (\Illuminate\Support\Facades\Cache::get('alert:jobfail:last')) {
+                // MotorShadowPrJob: motor down/başarısız -> tries=1, sessiz no-op (best-effort).
+                // Motor kapalıyken her admin maçında alarm spam'i yapmasın.
+                if ($job === MotorShadowPrJob::class) {
+                    return;
+                }
+                if (Cache::get('alert:jobfail:last')) {
                     return; // 15 dk penceresi -> bastır
                 }
-                \Illuminate\Support\Facades\Cache::put('alert:jobfail:last', time(), now()->addMinutes(15));
+                Cache::put('alert:jobfail:last', time(), now()->addMinutes(15));
                 $err = $event->exception ? (string) $event->exception->getMessage() : 'bilinmiyor';
                 $err = preg_replace(
                     '/(bearer\s+|(?:token|password|secret|authorization|api_key)=)[^\s&]+/i',
                     '$1[REDACTED]',
                     $err
                 ) ?: 'redacted-error';
-                \App\Support\Alert::send("🔴 Arka plan işi BAŞARISIZ: {$job}\n{$err}", 'TavlaTV — Job Hatası');
+                Alert::send("🔴 Arka plan işi BAŞARISIZ: {$job}\n{$err}", 'TavlaTV — Job Hatası');
             } catch (\Throwable $e) {
                 // uyarı mekanizması hiçbir job akışını bozmasın
             }
@@ -122,7 +136,7 @@ class AppServiceProvider extends ServiceProvider
         // Çoklu-domain: e-posta linkleri + dili ZİYARET EDİLEN markaya göre (request host).
         // tavlatv.com -> Türkçe/TavlaTV; gammontv.com -> İngilizce/GammonTV. CLI/kuyruk -> varsayılan.
         $brandBase = static function (): string {
-            $b = \App\Support\Brand::current();
+            $b = Brand::current();
 
             return rtrim((string) ($b['origin'] ?? config('app.frontend_url', 'https://www.tavlatv.com')), '/');
         };
@@ -130,12 +144,13 @@ class AppServiceProvider extends ServiceProvider
         // Sifre sifirlama linki SPA'ya (kok sayfaya) gitsin — marka domaininde.
         ResetPassword::createUrlUsing(function ($notifiable, string $token) use ($brandBase) {
             $email = urlencode($notifiable->getEmailForPasswordReset());
+
             return "{$brandBase()}/sifre-sifirla?token={$token}&email={$email}";
         });
 
         // E-posta dogrulama e-postasi: markali HTML sablon (logo + terracotta), marka diliyle.
         VerifyEmail::toMailUsing(function ($notifiable, string $url) {
-            $b = \App\Support\Brand::current();
+            $b = Brand::current();
             $en = ($b['locale'] ?? 'tr') === 'en';
             $name = (string) ($b['name'] ?? 'TavlaTV');
 
@@ -158,7 +173,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Sifre sifirlama e-postasi: markali HTML sablon, marka diliyle.
         ResetPassword::toMailUsing(function ($notifiable, string $token) use ($brandBase) {
-            $b = \App\Support\Brand::current();
+            $b = Brand::current();
             $en = ($b['locale'] ?? 'tr') === 'en';
             $name = (string) ($b['name'] ?? 'TavlaTV');
             $email = urlencode($notifiable->getEmailForPasswordReset());
