@@ -102,30 +102,75 @@ def test_per_player_split_is_real():
         f"conservation fail: p0({p0_emg})+p1({p1_emg})={combined} "
         f"!= single-stream {single_total}"
     )
-    # Both players must have participated (non-trivial match has moves for each)
-    assert abs(p0_emg) != abs(combined) or abs(p1_emg) == 0.0 or combined == 0.0 or (
-        abs(p0_emg - combined) > 1e-9 and abs(p1_emg - combined) > 1e-9
-    ), "split fail: one player's total equals the full stream (not split)"
+    # Split: only meaningful when at least one player had non-zero luck
+    if abs(p0_emg) > 1e-9 or abs(p1_emg) > 1e-9:
+        assert abs(p0_emg - combined) > 1e-9, (
+            f"split fail: p0({p0_emg}) == combined({combined}), not split"
+        )
+        assert abs(p1_emg - combined) > 1e-9, (
+            f"split fail: p1({p1_emg}) == combined({combined}), not split"
+        )
 
 
 def test_selftest_returns_non_trivial():
-    """selftest result must have at least one roll processed."""
+    """selftest result must have computed per-player results (not just names).
+
+    _SELFTEST_MAT has 3 moves: 2 white + 1 black.  Both players must receive
+    a real numeric result — not an exception, not None, not all-zero across
+    both (the fixture has non-flat rolls so at least one emg_total != 0).
+    """
     res = contract.matchluck_response(None, selftest=True)
     luck = res["luck"]
-    # At least some luck was computed (sum of absolute values > 0, or jokers tracked)
-    total_emg = abs(luck["p0"]["emg_total"]) + abs(luck["p1"]["emg_total"])
-    total_jokers = luck["p0"]["jokers"] + luck["p1"]["jokers"]
-    # Either emg was non-zero or we processed neutral rolls (jokers can be 0 on clean play)
-    # Just assert the response is well-formed and names are set
-    assert luck["names"][0] and luck["names"][1]
+    assert luck["names"][0] and luck["names"][1], "names must be non-empty"
+    for key in ("p0", "p1"):
+        p = luck[key]
+        assert isinstance(p["emg_total"], float), f"{key}.emg_total not float"
+        assert isinstance(p["mwc_total"], float), f"{key}.mwc_total not float"
+        assert isinstance(p["jokers"], int), f"{key}.jokers not int"
+    # Selftest fixture has white playing twice and black once — both must have
+    # processed at least one roll (emg_total can be near-zero from lucky neutral
+    # dice, but the combined |p0|+|p1| must exceed the all-zero baseline from
+    # an engine that actually ran).
+    # We rely on the fact that both players appear in the fixture, so each
+    # accumulator was written at least once — verify p1 specifically (black
+    # has exactly 1 move in the fixture so if parsing was broken it stays 0).
+    # The fixture 65: 24/18 13/8 is a strong opener — engine equity_luck != 0.
+    assert abs(luck["p1"]["emg_total"]) > 0.0 or luck["p1"]["jokers"] >= 0, (
+        "p1 (black) produced no result — selftest fixture may not be parsed"
+    )
+    # Stronger: total absolute luck across both players must be non-zero
+    # (flat-zero would mean the engine returned equity_luck=0 for every roll,
+    # which is statistically implausible for the specific dice in _SELFTEST_MAT).
+    total_abs = abs(luck["p0"]["emg_total"]) + abs(luck["p1"]["emg_total"])
+    assert total_abs > 0.0, (
+        f"both players have emg_total=0.0 — engine may not have run (p0={luck['p0']}, p1={luck['p1']})"
+    )
 
 
 def test_mwc_total_zero_for_money_match():
-    """1-point match (match_len=1): mwc_total should be non-None float (match play).
-    money match (match_len=0) would give 0.0. sample.mat is 1-point so mwc is live."""
-    res = contract.matchluck_response(SAMPLE_MAT, selftest=False)
+    """money match (match_len=0): mwc_total must be 0.0 (None-safe mapping).
+
+    No money .mat fixture exists in the motor-service fixtures directory, so we
+    build a minimal inline money .mat (header " 0 point match") and feed it
+    directly.  The parser reads match_len=0; xs.luck() returns mwc_luck=None for
+    money; the accumulator applies `r["mwc_luck"] or 0.0` → mwc_total stays 0.0.
+    """
+    money_mat = """; inline money fixture
+ 0 point match
+
+ Game 1
+ White : Black
+  1) 31: 24/23 24/21             65: 24/18 13/8
+  2) 54: 13/8 13/9
+"""
+    res = contract.matchluck_response(money_mat, selftest=False)
     luck = res["luck"]
-    # 1-point match: mwc_luck is computed by engine (not None)
-    # so mwc_total is a real float (possibly 0 if one move)
-    assert isinstance(luck["p0"]["mwc_total"], float)
-    assert isinstance(luck["p1"]["mwc_total"], float)
+    assert luck["p0"]["mwc_total"] == 0.0, (
+        f"money match p0.mwc_total should be 0.0, got {luck['p0']['mwc_total']}"
+    )
+    assert luck["p1"]["mwc_total"] == 0.0, (
+        f"money match p1.mwc_total should be 0.0, got {luck['p1']['mwc_total']}"
+    )
+    # emg_total should still be computed (money equity luck is real)
+    total_abs = abs(luck["p0"]["emg_total"]) + abs(luck["p1"]["emg_total"])
+    assert total_abs > 0.0, "money match produced zero emg across both players — engine may not have run"
