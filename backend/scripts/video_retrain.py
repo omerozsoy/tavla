@@ -75,7 +75,8 @@ def main():
         return
 
     cand = os.path.join(out, "pointreader.onnx")
-    current = os.path.join(YENI, "out_final", "pointreader.onnx")
+    # Canli onnx: sunucuda POINTREADER_ONNX (models/pointreader.onnx) -> out_final DEGIL.
+    current = os.environ.get("POINTREADER_ONNX") or os.environ.get("RECOGNITION_ONNX") or os.path.join(YENI, "out_final", "pointreader.onnx")
     cs = heldout_score(cand)
     cur = heldout_score(current)
     if cs is None:
