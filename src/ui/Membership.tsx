@@ -6,6 +6,7 @@ import { type BankTransferResult } from '../api'
 import { useMembershipPrice } from '../useMembershipPrice'
 import { Button } from '@/components/ui/button'
 import { iapAvailable, iapCustomerCenter } from '../nativeIAP'
+import { DIGITAL_IAP_ONLY } from '../appEnv'
 
 export default function Membership({
   current,
@@ -38,6 +39,9 @@ export default function Membership({
   const premium = current === 'premium'
   const plans = premium ? PLANS.filter((p) => p.id !== 'free') : PLANS
   const premiumYearly = useMembershipPrice() // panelden yonetilen premium fiyati (gosterim)
+  // iOS: premium = dijital mal -> web sepeti/Shopier (onExtend) ASLA çağrılmaz, yalnız Apple IAP
+  // (onNativeBuy). IAP eklentisi yoksa satın alma no-op (Shopier'e DÜŞMEZ). Web/Android değişmez.
+  const buyPremium = () => (native ? onNativeBuy?.() : DIGITAL_IAP_ONLY ? undefined : onExtend?.())
 
   return (
     <div className="register-overlay modal mem-overlay">
@@ -85,7 +89,7 @@ export default function Membership({
                       <Button
                         variant={isCurrent ? 'secondary' : 'default'}
                         className="w-full"
-                        onClick={() => (native ? onNativeBuy?.() : onExtend?.())}
+                        onClick={buyPremium}
                       >
                         {native ? t('mem.goPremium') : isCurrent ? t('mem.status.renew') : t('products.addToCart')}
                       </Button>
@@ -94,7 +98,7 @@ export default function Membership({
                         <button
                           type="button"
                           className="mem-renew-note"
-                          onClick={() => (native ? onNativeBuy?.() : onExtend?.())}
+                          onClick={buyPremium}
                           style={{ marginTop: 8, width: '100%', background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.8rem', color: 'var(--muted)', textAlign: 'center' }}
                         >
                           {t('mem.daysLeft', { n: daysLeft })}

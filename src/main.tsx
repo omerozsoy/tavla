@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css' // self-hosted Google Fonts (Spectral+Outfit); 3. taraf fonts.gstatic yok
 import './index.css'
 import App from './App.tsx'
+import DevVideoReview from './ui/DevVideoReview.tsx' // DEV: ?dev=vr ile VideoReview harness
 // shadcn/ui + Tailwind katmani App.css'ten SONRA yuklenir (utility'ler oncelikli olsun)
 import './shadcn.css'
 import { LangProvider } from './i18n.tsx'
@@ -65,10 +66,19 @@ function reportRootError(label: string, error: unknown, info?: { componentStack?
   __diag?.(label + ': ' + ((e && (e.stack || e.message)) || String(error)) + (info?.componentStack ? '\n' + info.componentStack : ''))
 }
 
+const __devVR = import.meta.env.DEV && new URLSearchParams(location.search).get('dev') === 'vr'
+
 createRoot(document.getElementById('root')!, {
   onUncaughtError: (error, info) => reportRootError('REACT UNCAUGHT', error, info),
   onCaughtError: (error, info) => reportRootError('REACT CAUGHT', error, info),
 }).render(
+  __devVR ? (
+    <StrictMode>
+      <LangProvider>
+        <DevVideoReview />
+      </LangProvider>
+    </StrictMode>
+  ) : (
   <StrictMode>
     <ErrorBoundary>
       <LangProvider>
@@ -98,7 +108,8 @@ createRoot(document.getElementById('root')!, {
         </ToastProvider>
       </LangProvider>
     </ErrorBoundary>
-  </StrictMode>,
+  </StrictMode>
+  )
 )
 
 // BAYAT BUNDLE ÇÖZÜMÜ: yeni deploy'u algıla; kendiliğinden YENİLEME -> güvenli anda UpdateBanner

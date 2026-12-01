@@ -32,3 +32,9 @@ export const APP_UI =
 // ölçülür (cihaz genişliği sabit -> yeniden-değerlendirme gerekmez; masaüstü dar-pencere nadir).
 export const MOBILE_UI =
   APP_UI || (typeof matchMedia !== 'undefined' && matchMedia('(max-width: 1024px)').matches)
+
+// Apple App Store kuralı 3.1.1: uygulama içinde tüketilen DİJİTAL mal (coin, premium) YALNIZ Apple
+// IAP ile satılabilir — Shopier/havale (web ödeme) iOS app'te GÖSTERİLEMEZ. IAP eklentisi yüklü
+// değilse bile web ödemesine DÜŞÜLMEZ; satın alma gizlenir. Fiziksel ürün (kargolu) IAP gerektirmez
+// -> kapsam dışı (cart/Shopier fiziksel için açık kalır). Yalnız iOS; Android/web etkilenmez.
+export const DIGITAL_IAP_ONLY = isIOSNativeApp()

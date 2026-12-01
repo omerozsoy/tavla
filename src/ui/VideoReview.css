@@ -1,107 +1,164 @@
 .vr {
-  --vr-brand: #a83a2b;
+  --vr-brand: #e0392b;
+  --vr-panel: #fff;
+  --vr-line: #e6e8ee;
+  --vr-bg: #eceef2;
   display: flex;
   flex-direction: column;
   height: 100%;
-  gap: 0.5rem;
-  padding: 0.5rem;
+  gap: 0.7rem;
+  padding: 0.9rem;
+  background: var(--vr-bg);
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #1b1d22;
 }
-.vr-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.vr-head h1 { font-size: 1.15rem; margin: 0; }
+.vr-head { display: flex; align-items: center; justify-content: space-between; }
+.vr-head h1 { font-size: 1.05rem; font-weight: 600; margin: 0; color: #2b2d33; }
 .vr-head-actions { display: inline-flex; align-items: center; gap: 0.5rem; }
 .vr-revalidate {
-  background: var(--vr-brand); color: #fff; border: none; border-radius: 6px;
-  padding: 0.35rem 0.9rem; cursor: pointer; font-size: 0.85rem;
+  background: var(--vr-brand); color: #fff; border: none; border-radius: 9px;
+  padding: 0.5rem 1rem; cursor: pointer; font-size: 0.85rem; font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 .vr-revalidate:disabled { opacity: 0.6; cursor: not-allowed; }
-.vr-err { color: #c0392b; font-size: 0.8rem; }
+.vr-err { color: var(--vr-brand); font-size: 0.8rem; }
 .vr-close {
-  border: 1px solid #ccc; background: #f4f4f4; border-radius: 6px;
-  padding: 0.35rem 0.8rem; cursor: pointer;
+  border: 1px solid var(--vr-line); background: #fff; border-radius: 9px;
+  padding: 0.5rem 0.9rem; cursor: pointer; font-weight: 600;
 }
 
+/* 3 panel: liste | video | board. Video ve board AYNI satırda -> aynı yükseklik. */
 .vr-panels {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.3fr) minmax(300px, 1.2fr);
-  gap: 0.75rem;
+  grid-template-columns: 340px 1fr 1fr;
+  gap: 0.9rem;
   flex: 1;
   min-height: 0;
+  align-items: stretch;
 }
-@media (max-width: 1024px) {
+@media (max-width: 1100px) {
   .vr-panels { grid-template-columns: 1fr; }
 }
 
-.vr-list {
-  overflow-y: auto;
-  border: 1px solid #eee;
-  border-radius: 8px;
-  padding: 0.4rem;
+.vr-list, .vr-video, .vr-board {
+  background: var(--vr-panel);
+  border: 1px solid var(--vr-line);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(16, 20, 30, 0.06);
   min-height: 0;
 }
+
+/* SOL liste */
+.vr-list { overflow-y: auto; padding: 0.5rem; }
 .vr-names {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 0.5rem; padding: 0.35rem 0.25rem; font-weight: 600; font-size: 0.9rem;
+  gap: 0.5rem; padding: 0.5rem 0.4rem; font-weight: 600; font-size: 0.92rem;
+  position: sticky; top: 0; background: #fff; z-index: 1;
+  border-bottom: 1px solid var(--vr-line);
 }
 .vr-swap {
-  border: 1px solid #ccc; background: #faf7f6; border-radius: 6px;
-  padding: 0.2rem 0.5rem; cursor: pointer; font-size: 0.78rem;
+  border: 1px solid var(--vr-line); background: #f7f8fa; border-radius: 8px;
+  padding: 0.3rem 0.6rem; cursor: pointer; font-size: 0.78rem; font-weight: 600;
 }
-.vr-dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; margin: 0 0.3rem; vertical-align: middle; }
-.vr-dot--w { background: #e8554e; } /* beyaz oyuncu (p0) kırmızı taş */
-.vr-dot--b { background: #ccc; border: 1px solid #999; }
+.vr-dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block; margin: 0 0.35rem; vertical-align: middle; }
+.vr-dot--w { background: #e0392b; }
+.vr-dot--b { background: #d6d9df; border: 1px solid #b4b8c0; }
 
 .vr-game-sep {
-  text-align: center; font-size: 0.75rem; color: var(--vr-brand); font-weight: 700;
-  border-top: 2px solid var(--vr-brand); margin: 0.5rem 0 0.3rem; padding-top: 0.2rem;
+  font-size: 0.78rem; color: #6b7280; font-weight: 700; letter-spacing: 0.02em;
+  margin: 0.6rem 0 0.3rem; padding: 0.25rem 0.4rem; background: #f3f4f7; border-radius: 6px;
 }
 .vr-row {
-  display: flex; align-items: center; gap: 0.4rem;
-  padding: 0.3rem 0.4rem; border-radius: 5px; cursor: pointer; font-size: 0.88rem;
-  border-left: 3px solid transparent;
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.5rem 0.55rem; border-radius: 9px; cursor: pointer; font-size: 0.9rem;
+  border: 1px solid transparent;
 }
-.vr-row--sel { background: #eef3ff; }
-.vr-row--ok { border-left-color: #f0c040; }
-.vr-row--bad { border-left-color: #e8883a; }
-.vr-row--blunder { border-left-color: #d64545; background: #fdecea; }
-.vr-move { flex: 1; display: flex; gap: 0.4rem; align-items: center; }
+.vr-row:hover { background: #f4f6fa; }
+.vr-row--sel { background: #2563eb; color: #fff; }
+.vr-row--sel .vr-m, .vr-row--sel .vr-d { color: #fff; }
+.vr-row--sel .vr-d { background: rgba(255, 255, 255, 0.22); }
+.vr-row--ok::before, .vr-row--bad::before, .vr-row--blunder::before {
+  content: ''; width: 4px; align-self: stretch; border-radius: 2px; margin-right: 0.1rem;
+}
+.vr-row--ok::before { background: #f0c040; }
+.vr-row--bad::before { background: #e8883a; }
+.vr-row--blunder::before { background: #d64545; }
+.vr-move { flex: 1; display: flex; gap: 0.5rem; align-items: center; min-width: 0; }
 .vr-d {
-  background: #333; color: #fff; border-radius: 4px; padding: 0 0.3rem; font: 600 0.75rem monospace;
+  background: #2b2d33; color: #fff; border-radius: 6px; padding: 0.05rem 0.4rem;
+  font: 700 0.78rem ui-monospace, monospace; flex: none;
 }
-.vr-m { color: #222; }
-.vr-edit { flex: 1; display: flex; gap: 0.3rem; }
-.vr-in { border: 1px solid #ccc; border-radius: 4px; padding: 0.15rem 0.3rem; font-size: 0.82rem; }
-.vr-in--d { width: 3.2rem; }
+/* Zar pip-yüzü ikonları (TrackGammon tarzı): iki küçük kare, her biri değerinin pip'leri. */
+.vr-dice { display: inline-flex; gap: 0.2rem; flex: none; }
+.vr-die {
+  position: relative; width: 1.05em; height: 1.05em; border-radius: 3px;
+  background: #fff; border: 1px solid #c3c7cf; box-shadow: inset 0 0 0 1px #fff;
+}
+.vr-pip {
+  position: absolute; width: 18%; height: 18%; border-radius: 50%;
+  background: #2b2d33; transform: translate(-50%, -50%);
+}
+.vr-row--sel .vr-die { border-color: rgba(255, 255, 255, 0.5); }
+.vr-m { color: #2b2d33; font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vr-edit { flex: 1; display: flex; gap: 0.35rem; }
+.vr-in { border: 1px solid var(--vr-line); border-radius: 7px; padding: 0.25rem 0.4rem; font-size: 0.84rem; }
+.vr-in--d { width: 3.4rem; }
 .vr-in--m { flex: 1; }
-.vr-actions { display: inline-flex; gap: 0.15rem; opacity: 0.4; }
-.vr-row:hover .vr-actions { opacity: 1; }
-.vr-actions button {
-  border: none; background: none; cursor: pointer; font-size: 0.85rem; padding: 0.1rem 0.2rem;
-}
+.vr-actions { display: inline-flex; gap: 0.1rem; opacity: 0; transition: opacity 0.12s; }
+.vr-row:hover .vr-actions, .vr-row--sel .vr-actions { opacity: 0.85; }
+.vr-actions button { border: none; background: none; cursor: pointer; font-size: 0.9rem; padding: 0.1rem 0.25rem; color: inherit; }
 
-.vr-video, .vr-board {
-  border: 1px solid #eee; border-radius: 8px; display: flex;
-  align-items: center; justify-content: center; min-height: 240px; background: #faf7f6;
+/* ORTA video + SAĞ board: aynı yükseklik (satır stretch), içerik dikey ortalı */
+.vr-video, .vr-board { display: flex; flex-direction: column; padding: 0.7rem; overflow: hidden; }
+.vr-video-ph, .vr-board-ph {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  color: #9097a3; font-size: 0.9rem; background: #0e1116; border-radius: 10px; min-height: 240px;
 }
-.vr-video-ph, .vr-board-ph { color: #999; font-size: 0.85rem; }
-
-.vr-video-wrap { display: flex; flex-direction: column; gap: 0.4rem; width: 100%; padding: 0.4rem; }
-.vr-video-top { font-size: 0.8rem; color: #555; text-align: center; }
-.vr-video-el { width: 100%; max-height: 50vh; border-radius: 6px; background: #000; }
-.vr-video-ctrls { display: flex; gap: 0.5rem; justify-content: center; }
-.vr-video-ctrls button {
-  border: 1px solid #ccc; background: #faf7f6; border-radius: 6px;
-  padding: 0.3rem 0.8rem; cursor: pointer; font-size: 0.82rem;
+.vr-video-wrap { display: flex; flex-direction: column; gap: 0.55rem; height: 100%; min-height: 0; }
+/* board: site'deki hamle-analizi (App.css .article-board-stage) ile AYNI türev geometri.
+   SADECE --board-h vermek tahtayı dev+basık yapar -> TÜM değişkenler şart. */
+.vr-board { container-type: inline-size; }
+.vr-board-wrap {
+  display: flex; flex-direction: column; gap: 0.6rem; height: 100%; min-height: 0;
+  align-items: center; justify-content: center; width: 100%;
+  --board-h: max(150px, min(calc((100cqw - 12px) / 1.52), calc(100vh - 200px)));
+  --checker: calc(var(--board-h) / 11);
+  --col: calc(var(--checker) * 1.14);
+  --point-w: var(--col);
+  --bar-w: calc(var(--checker) * 1.4);
+  --tri-h: calc(var(--board-h) * 0.35);
+  --point-h: var(--tri-h);
+  --dice-size: calc(var(--checker) * 0.76);
+  --tray-w: calc(var(--checker) * 1.5);
+  --bearoff-w: var(--tray-w);
+  --cube-size: clamp(16px, calc(var(--bar-w) * 0.62), 40px);
+  --stone-light: #f4efe6;
+}
+.vr-video-top { font-size: 0.82rem; color: #6b7280; font-weight: 600; }
+.vr-video-el {
+  width: 100%; flex: 1; min-height: 0; object-fit: contain;
+  border-radius: 10px; background: #000;
+}
+.vr-video-ctrls { display: flex; gap: 0.5rem; justify-content: center; flex: none; }
+.vr-video-ctrls button, .vr-endpos {
+  border: 1px solid var(--vr-line); background: #f7f8fa; border-radius: 9px;
+  padding: 0.45rem 0.95rem; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: #2b2d33;
 }
 .vr-video-ctrls button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.vr-board-wrap { display: flex; flex-direction: column; gap: 0.5rem; align-items: center; width: 100%; padding: 0.5rem; }
-.vr-board-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; }
-.vr-board-hint { color: #777; font-size: 0.78rem; text-align: center; }
-.vr-endpos {
-  border: 1px solid #ccc; background: #faf7f6; border-radius: 6px;
-  padding: 0.3rem 0.9rem; cursor: pointer; font-size: 0.82rem;
+.vr-board-wrap .board { flex: none; }
+/* Global .pt-numbers rengi KOYU tahta için beyazımsı -> krem/açık board'da okunmaz.
+   Açık tema okunur mürekkebe çevir (.article-board-stage / .analyzer-board ile aynı). */
+.vr-board-wrap .pt-numbers { color: var(--muted, #5b616e); font-weight: 600; font-variant-numeric: tabular-nums; }
+.vr-board-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; flex: none; }
+.vr-board-hint { color: #6b7280; font-size: 0.8rem; text-align: center; flex: none; }
+/* Zar seçici: turun zarları, tıkla = o zarı oyna (normal oyun gibi). */
+.vr-dice-pick { display: inline-flex; gap: 0.5rem; justify-content: center; flex: none; }
+.vr-dp-die {
+  position: relative; width: 1.9rem; height: 1.9rem; border-radius: 7px; padding: 0;
+  background: #fff; border: 1px solid #c3c7cf; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
+.vr-dp-die--active { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35); }
+.vr-dp-die--used { opacity: 0.32; cursor: default; }
+.vr-dp-die .vr-pip { background: #2b2d33; }

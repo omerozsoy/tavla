@@ -6,6 +6,7 @@ import { useCoinPackages } from '../useCoinPackages'
 import { useMembershipPrice } from '../useMembershipPrice'
 import type { CoinPackage } from '../coinPackages'
 import { iapAvailable } from '../nativeIAP'
+import { DIGITAL_IAP_ONLY } from '../appEnv'
 import { MEMBERSHIP_ITEM_ID, type CartItem } from './Cart'
 import {
   getShopCatalog,
@@ -151,7 +152,8 @@ export default function MagazaSwiss({
   const nativeIap = iapAvailable()
   const [coinBusy, setCoinBusy] = useState<string | null>(null)
   // Native'de yalnız Play'de tanımlı (pkg.iap dolu) paketler gösterilir; web'de hepsi.
-  const visibleCoins = nativeIap ? coinPackages.filter((p) => p.iap) : coinPackages
+  // iOS (DIGITAL_IAP_ONLY): coin dijital mal -> sepet/Shopier paketi gösterme (Apple yasak), yalnız IAP.
+  const visibleCoins = nativeIap || DIGITAL_IAP_ONLY ? coinPackages.filter((p) => p.iap) : coinPackages
 
   const addProduct = (p: Product, opts?: { color?: string | null; qty?: number; pay?: 'coin' | 'money' }) => {
     if (!user) return onRequireAuth()
@@ -217,6 +219,8 @@ export default function MagazaSwiss({
     if (!user) return onRequireAuth()
     // Native APK: Play politikası -> sepet/Garanti yerine RevenueCat paywall.
     if (nativeIap && onNativeBuy) return onNativeBuy()
+    // iOS: premium dijital mal -> web sepeti/Shopier'e DÜŞME (Apple yasak). IAP yoksa satın alma yok.
+    if (DIGITAL_IAP_ONLY) return
     setCartItems(() => [{ id: MEMBERSHIP_ITEM_ID, qty: 1, kind: 'membership' }])
     flashAdded('mem')
   }
