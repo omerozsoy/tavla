@@ -542,3 +542,102 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
     if not out["ok"]:
         out["error"] = "no-moves-extracted"
     return out
+
+
+# ===========================================================================
+# Task 7: /matchluck — per-player luck summary
+# ===========================================================================
+# Walk the same .mat turns as reviewmatch (reusing _parse_mat_games).
+# For each checker move call xs.luck(X, O, dice, ...) — engine per-roll luck.
+# Attribute the result to the ACTUAL player on roll (white=p0, black=p1).
+# emg_total  = sum of equity_luck per player
+# mwc_total  = sum of mwc_luck per player (None-safe -> 0.0 when money match)
+# jokers     = count of rolls where rating == 'joker'
+# Conservation: p0.emg_total + p1.emg_total == single-stream xs.match_luck total.
+
+_SELFTEST_MAT = """; selftest fixture
+ 1 point match
+
+ Game 1
+ White : Black
+  1) 31: 24/23 24/21             65: 24/18 13/8
+  2) 54: 13/8 13/9
+"""
+
+
+def matchluck_response(mat_text, selftest: bool = False) -> dict:
+    """Per-player luck summary.
+
+    {"luck": {"names":[p0,p1], "p0": {"mwc_total":float, "emg_total":float,
+     "jokers":int}, "p1": {...}}}
+
+    p0 = white (Player1 / left column), p1 = black (Player2 / right column).
+    selftest=True or mat_text None -> use built-in fixture so callers always
+    get a valid response without a real .mat.
+    """
+    import engine as eng
+    import tavlatv_match as tm
+    xs = _engine()
+
+    if selftest or not mat_text or not mat_text.strip():
+        mat_text = _SELFTEST_MAT
+
+    match_len, names, games, game_scores = _parse_mat_games(mat_text)
+    if not names:
+        names = ["White", "Black"]
+    match_len = match_len or 0
+
+    # Per-player accumulators: p0=white, p1=black.
+    acc = {
+        "p0": {"emg_total": 0.0, "mwc_total": 0.0, "jokers": 0},
+        "p1": {"emg_total": 0.0, "mwc_total": 0.0, "jokers": 0},
+    }
+    player_key = {"white": "p0", "black": "p1"}
+
+    for gi, g in enumerate(games):
+        board = eng.opening()
+        cube_val = 1
+        gs = game_scores[gi] if gi < len(game_scores) else {"white": 0, "black": 0}
+        for (color, kind, data) in g:
+            cc = "O" if color == "white" else "X"
+            if kind == "cube":
+                if data == "take":
+                    cube_val *= 2
+                continue
+            if kind != "move":
+                continue
+            dice = data.get("dice") or []
+            notation = data.get("notation")
+            if len(dice) < 2:
+                continue
+            # on-roll player = color; score_a = their score, score_b = opponent
+            sa = gs.get(color, 0)
+            sb = gs.get("black" if color == "white" else "white", 0)
+            X, O = xs._xe.physical_to_own(board, cc)
+            r = xs.luck(X, O, dice, match_len, sa, sb, cube_val)
+            pk = player_key[color]
+            acc[pk]["emg_total"] += r["equity_luck"]
+            acc[pk]["mwc_total"] += (r["mwc_luck"] or 0.0)
+            if r.get("rating") == "joker":
+                acc[pk]["jokers"] += 1
+            # advance board (best-effort; None = dance/illegal, keep current)
+            if notation:
+                nb = tm._apply_notation(board, cc, notation)
+                if nb is not None:
+                    board = nb
+
+    return {
+        "luck": {
+            "names": names,
+            "p0": {
+                "emg_total": float(acc["p0"]["emg_total"]),
+                "mwc_total": float(acc["p0"]["mwc_total"]),
+                "jokers": int(acc["p0"]["jokers"]),
+            },
+            "p1": {
+                "emg_total": float(acc["p1"]["emg_total"]),
+                "mwc_total": float(acc["p1"]["mwc_total"]),
+                "jokers": int(acc["p1"]["jokers"]),
+            },
+        }
+    }
