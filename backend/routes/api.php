@@ -523,6 +523,9 @@ Route::middleware(['auth:sanctum', EnsureActiveAccount::class])->group(function 
         Route::post('/league/{season}/confirm-league', [LeagueController::class, 'confirmLeague']);
         Route::post('/league/{season}/build-knockout', [LeagueController::class, 'buildKnockout']);
         Route::post('/league/{season}/withdraw', [LeagueController::class, 'withdraw']);
+        Route::post('/league/{season}/announce', [LeagueController::class, 'announce']); // lig duyurusu ekle (yalniz yonetici)
+        Route::post('/league/{season}/announce/{announcement}', [LeagueController::class, 'updateAnnounce']); // duyuru duzenle
+        Route::delete('/league/{season}/announce/{announcement}', [LeagueController::class, 'deleteAnnounce']); // duyuru sil
         Route::post('/league/match/{match}/correct', [LeagueController::class, 'correct']);
         Route::post('/league/match/{match}/postpone', [LeagueController::class, 'postpone']);
 

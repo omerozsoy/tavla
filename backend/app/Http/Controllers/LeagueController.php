@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\LeagueAnnouncement;
 use App\Models\LeagueMatch;
 use App\Models\LeagueParticipant;
 use App\Models\LeagueSeason;
@@ -181,6 +182,53 @@ class LeagueController extends Controller
         return response()->json(['season' => $this->seasonMeta($season->refresh())]);
     }
 
+    /** Yönetici lig duyurusu ekler (lig sayfasından). TournamentController::announce ile birebir aynı. */
+    public function announce(Request $request, LeagueSeason $season): JsonResponse
+    {
+        if ($d = $this->denyNonAdmin($request)) {
+            return $d;
+        }
+        $data = $request->validate(['message' => ['required', 'string', 'max:3000']]);
+        $msg = trim($data['message']);
+        if ($msg === '') {
+            return response()->json(['message' => 'Boş duyuru.'], 422);
+        }
+        LeagueAnnouncement::create(['season_id' => $season->id, 'message' => $msg]);
+
+        return response()->json(['season' => $this->seasonMeta($season->refresh())]);
+    }
+
+    /** Yönetici mevcut lig duyurusunu düzenler. */
+    public function updateAnnounce(Request $request, LeagueSeason $season, int $announcement): JsonResponse
+    {
+        if ($d = $this->denyNonAdmin($request)) {
+            return $d;
+        }
+        $data = $request->validate(['message' => ['required', 'string', 'max:3000']]);
+        $msg = trim($data['message']);
+        if ($msg === '') {
+            return response()->json(['message' => 'Boş duyuru.'], 422);
+        }
+        $a = LeagueAnnouncement::where('season_id', $season->id)->find($announcement);
+        if (! $a) {
+            return response()->json(['message' => 'Duyuru bulunamadı.'], 404);
+        }
+        $a->update(['message' => $msg]);
+
+        return response()->json(['season' => $this->seasonMeta($season->refresh())]);
+    }
+
+    /** Yönetici lig duyurusunu siler. */
+    public function deleteAnnounce(Request $request, LeagueSeason $season, int $announcement): JsonResponse
+    {
+        if ($d = $this->denyNonAdmin($request)) {
+            return $d;
+        }
+        LeagueAnnouncement::where('season_id', $season->id)->where('id', $announcement)->delete();
+
+        return response()->json(['season' => $this->seasonMeta($season->refresh())]);
+    }
+
     public function openApplications(Request $request, LeagueSeason $season): JsonResponse
     {
         if ($d = $this->denyNonAdmin($request)) {
@@ -337,6 +385,17 @@ class LeagueController extends Controller
             'prizes' => $s->prizes ?? [],
             'min_players' => LeagueSeason::MIN_PLAYERS,
             'max_players' => LeagueSeason::MAX_PLAYERS,
+            // Lig duyurulari (admin lig sayfasindan; en yeni ustte). TournamentController::full ile
+            // BIREBIR ayni sekil {id, message, at} -> istemci AnnounceBox'i paylasir. Yeni duyuruda zil.
+            'announcements' => LeagueAnnouncement::where('season_id', $s->id)
+                ->latest('id')->limit(30)
+                ->get(['id', 'message', 'created_at'])
+                ->map(fn ($a) => [
+                    'id' => $a->id,
+                    'message' => $a->message,
+                    'at' => $a->created_at?->toIso8601String(),
+                ])
+                ->all(),
         ]);
     }
 

@@ -1950,6 +1950,8 @@ export interface LeagueSeasonMeta extends LeagueSeasonSummary {
   applications_open_at?: string | null; applications_close_at?: string | null
   prizes: Array<{ key: string; coins?: number; badge?: string; desc?: string }>
   min_players: number; max_players: number
+  /** Lig duyurulari (admin lig sayfasindan; en yeni ustte). Turnuva ile ayni sekil; yeni duyuruda zil. */
+  announcements?: { id: number; message: string; at: string | null }[]
 }
 export interface LeagueStandingRow {
   rank: number | null; user: LeagueUserBrief; points: number; wins: number; losses: number
@@ -2716,6 +2718,27 @@ export async function deleteTournamentAnnounce(id: number, annId: number): Promi
     method: 'DELETE',
   })
   return d.tournament
+}
+// Lig (Süper Lig) duyurulari — turnuva ile BIREBIR ayni sozlesme; guncel sezon meta'si doner.
+export async function announceLeague(seasonId: number, message: string): Promise<LeagueSeasonMeta> {
+  const d = await req<{ season: LeagueSeasonMeta }>(`/league/${seasonId}/announce`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  })
+  return d.season
+}
+export async function updateLeagueAnnounce(seasonId: number, annId: number, message: string): Promise<LeagueSeasonMeta> {
+  const d = await req<{ season: LeagueSeasonMeta }>(`/league/${seasonId}/announce/${annId}`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  })
+  return d.season
+}
+export async function deleteLeagueAnnounce(seasonId: number, annId: number): Promise<LeagueSeasonMeta> {
+  const d = await req<{ season: LeagueSeasonMeta }>(`/league/${seasonId}/announce/${annId}`, {
+    method: 'DELETE',
+  })
+  return d.season
 }
 export async function reportTournament(
   id: number,

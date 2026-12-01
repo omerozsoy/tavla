@@ -11696,6 +11696,7 @@ export default function App() {
           <LeagueView
             myId={user?.id ?? null}
             premium={premium}
+            isAdmin={!!user?.is_admin}
             seasonId={leagueSeasonId}
             onRequireLogin={() => setShowAuth(true)}
             onRequirePremium={() => setMemOpen(true)}
