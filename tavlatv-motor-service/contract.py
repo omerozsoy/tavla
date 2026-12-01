@@ -545,6 +545,47 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
 
 
 # ===========================================================================
+# Task 8: /analyzematch — minimal response (names + matchLength, no PR)
+# ===========================================================================
+# Used by AnalysisController::matchAnalysis to populate ok+names before the
+# full authoritative PR path (/reviewmatch -> prFromReviewLog). This endpoint
+# does NOT include statistics_match — authoritative PR is ONLY on the reviewmatch
+# path, as per design §6.2 (Snowie routing bypass).
+
+
+def analyzematch_response(mat_text: str, plies: int = 2) -> dict:
+    """Minimal match analysis response: ok + matchLength + player names.
+
+    {"ok": bool, "matchLength": int, "names": [p0, p1],
+     "players": [{"name": p0}, {"name": p1}], "error"?: str}
+
+    p0 = white (left column), p1 = black (right column).
+    matchLength: N for N-point match, 0 for money.
+    Authoritative PR comes from /reviewmatch endpoint (prFromReviewLog).
+    """
+    out = {"ok": False}
+
+    if not mat_text or not mat_text.strip():
+        out["error"] = "empty-mat"
+        out["matchLength"] = 0
+        out["names"] = ["White", "Black"]
+        out["players"] = [{"name": "White"}, {"name": "Black"}]
+        return out
+
+    match_len, names, games, game_scores = _parse_mat_games(mat_text)
+    out["matchLength"] = match_len or 0
+    out["names"] = names or ["White", "Black"]
+    out["players"] = [{"name": n} for n in out["names"]]
+
+    # ok = True if we extracted at least some structure (not all junk)
+    out["ok"] = len(games) > 0 or names is not None
+    if not out["ok"]:
+        out["error"] = "no-structure"
+
+    return out
+
+
+# ===========================================================================
 # Task 7: /matchluck — per-player luck summary
 # ===========================================================================
 # Walk the same .mat turns as reviewmatch (reusing _parse_mat_games).
