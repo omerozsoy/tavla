@@ -54,11 +54,16 @@ fi
 echo "   numpy OK"
 
 echo "[5/6] supervisor conf (secret .env'den, chmod 600)"
+[ -f "$CONF_SRC" ] || { echo "ERR: conf sablonu yok: $CONF_SRC"; exit 1; }
 SECRET=$(sudo -n grep '^GNUBG_SECRET=' "$ENVF" | head -1 | cut -d= -f2-)
 SECRET="${SECRET%\"}"; SECRET="${SECRET#\"}"; SECRET="${SECRET%\'}"; SECRET="${SECRET#\'}"
 [ -n "$SECRET" ] || { echo "ERR: GNUBG_SECRET bos"; exit 1; }
-TMPCONF=$(mktemp)
-sed "s|__GNUBG_SECRET__|$SECRET|" "$CONF_SRC" > "$TMPCONF"
+# supervisor environment= degeri % (string-format) ve " (deger-sonu) ile BOZULUR -> fail-closed.
+case "$SECRET" in *%*|*\"*) echo "ERR: GNUBG_SECRET % veya \" iceriyor -> supervisor environment= bozulur"; exit 1;; esac
+TMPCONF=$(mktemp); chmod 600 "$TMPCONF"   # secret yazilmadan ONCE 600 (temp pencere kapali)
+# LITERAL, ozel-karakter-guvenli substitution (& | \ / dahil): awk ENVIRON (-v escape ETMEZ)
+# + index/substr (sed delimiter + gsub '&' sihri YOK). Secret rotasyonunda sessiz-bozulma onlenir.
+S="$SECRET" awk '{p="__GNUBG_SECRET__"; i=index($0,p); if(i>0){print substr($0,1,i-1) ENVIRON["S"] substr($0,i+length(p))} else print}' "$CONF_SRC" > "$TMPCONF"
 sudo -n cp "$TMPCONF" /etc/supervisor/conf.d/tavlatv-motor.conf
 sudo -n chmod 600 /etc/supervisor/conf.d/tavlatv-motor.conf
 rm -f "$TMPCONF"
