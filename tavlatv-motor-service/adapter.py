@@ -93,15 +93,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path == "/analyze":
             pos = self._read_json_body()
-            dice = pos.get("dice") or []
-            if len([d for d in dice if d]) >= 2:
-                import contract
-                with _GLOBAL_LOCK:
-                    res = contract.analyze_response(pos)
-                self._send_json(200, res)
-                return
-            # TODO(Task 5): diceless branch → evaluate + cube decision.
-            self._send_json(400, {"error": "diceless /analyze not yet implemented"})
+            # analyze_response dispatches diced vs diceless internally.
+            import contract
+            with _GLOBAL_LOCK:
+                res = contract.analyze_response(pos)
+            self._send_json(200, res)
             return
 
         # future endpoints go here (task 6+)
