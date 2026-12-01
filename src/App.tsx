@@ -7815,6 +7815,10 @@ export default function App() {
 
   async function handleCreateRoom(target = 1, tc?: TimeControl, unrated = false, classic = false, betPct = 10) {
     roomLeavingRef.current = null
+    // mm_waiting seeker acikken arkadas/davet odasina gecis: seeker'i IPTAL et. Yoksa arkada insan
+    // rakip eslesir, oyuncu bu odada oldugu icin o odaya girmez -> ABANDON -> haksiz ranked kayip
+    // (hayalet-seeker bug'i, applyMatchSetup AI/bot yolunun kardesi).
+    if (awaitingMatchRef.current || room?.status === 'mm_waiting') { cancelMatchmake().catch(() => {}); awaitingMatchRef.current = false }
     rollConflictRef.current = false
     setRoomBusy(true)
     setRoomError('')
@@ -8640,6 +8644,9 @@ export default function App() {
     // Düello gibi doğrudan çağrılarda hedef explicit gelir (setInviteTarget asenkron -> state'e güvenme).
     const tgt = opts.targetPlayer ?? inviteTarget
     if (!tgt) return
+    // mm_waiting seeker acikken davet gonderme: seeker'i IPTAL et (hayalet-seeker ABANDON bug'i;
+    // bkz handleCreateRoom / applyMatchSetup).
+    if (awaitingMatchRef.current || room?.status === 'mm_waiting') { cancelMatchmake().catch(() => {}); awaitingMatchRef.current = false }
     setFriendSetupOpen(false)
     setInviteTarget(null)
     setInviteRanked(false)
