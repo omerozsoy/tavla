@@ -1,0 +1,594 @@
+[
+ {
+  "label": "opening-white-31",
+  "asymmetric": false,
+  "pos": {
+   "points": [
+    -2,
+    0,
+    0,
+    0,
+    0,
+    5,
+    0,
+    3,
+    0,
+    0,
+    0,
+    -5,
+    5,
+    0,
+    0,
+    0,
+    -3,
+    0,
+    -5,
+    0,
+    0,
+    0,
+    0,
+    2
+   ],
+   "bar": {
+    "white": 0,
+    "black": 0
+   },
+   "turn": "white",
+   "dice": [
+    3,
+    1
+   ],
+   "matchLength": 0,
+   "plies": 0
+  },
+  "gnubg": {
+   "source": "gnubg-cli",
+   "gnubgid": "4HPwATDgc/ABMA:MIEFAAAAAAAA",
+   "hint": [
+    {
+     "move": "8/5 6/5",
+     "equity": 0.2125859558582306
+    },
+    {
+     "move": "24/23 13/10",
+     "equity": -0.010789493098855019
+    },
+    {
+     "move": "24/20",
+     "equity": -0.017392504960298538
+    },
+    {
+     "move": "24/23 24/21",
+     "equity": -0.023610038682818413
+    },
+    {
+     "move": "13/9",
+     "equity": -0.027675285935401917
+    },
+    {
+     "move": "24/21 6/5",
+     "equity": -0.04369394853711128
+    },
+    {
+     "move": "13/10 6/5",
+     "equity": -0.04984438419342041
+    },
+    {
+     "move": "24/23 8/5",
+     "equity": -0.10410050302743912
+    },
+    {
+     "move": "24/23 6/3",
+     "equity": -0.10542350262403488
+    },
+    {
+     "move": "24/21 8/7",
+     "equity": -0.10758564621210098
+    },
+    {
+     "move": "13/10 8/7",
+     "equity": -0.1107185035943985
+    },
+    {
+     "move": "8/4",
+     "equity": -0.150120809674263
+    },
+    {
+     "move": "6/2",
+     "equity": -0.1779690831899643
+    },
+    {
+     "move": "6/5 6/3",
+     "equity": -0.18540742993354797
+    },
+    {
+     "move": "8/7 6/3",
+     "equity": -0.2031257450580597
+    },
+    {
+     "move": "8/7 8/5",
+     "equity": -0.3024224638938904
+    }
+   ]
+  }
+ },
+ {
+  "label": "opening-black-31",
+  "asymmetric": false,
+  "pos": {
+   "points": [
+    -2,
+    0,
+    0,
+    0,
+    0,
+    5,
+    0,
+    3,
+    0,
+    0,
+    0,
+    -5,
+    5,
+    0,
+    0,
+    0,
+    -3,
+    0,
+    -5,
+    0,
+    0,
+    0,
+    0,
+    2
+   ],
+   "bar": {
+    "white": 0,
+    "black": 0
+   },
+   "turn": "black",
+   "dice": [
+    3,
+    1
+   ],
+   "matchLength": 0,
+   "plies": 0
+  },
+  "gnubg": {
+   "source": "gnubg-cli",
+   "gnubgid": "4HPwATDgc/ABMA:cIkFAAAAAAAA",
+   "hint": [
+    {
+     "move": "8/5 6/5",
+     "equity": 0.2125859558582306
+    },
+    {
+     "move": "24/23 13/10",
+     "equity": -0.010789493098855019
+    },
+    {
+     "move": "24/20",
+     "equity": -0.017392504960298538
+    },
+    {
+     "move": "24/23 24/21",
+     "equity": -0.023610038682818413
+    },
+    {
+     "move": "13/9",
+     "equity": -0.027675285935401917
+    },
+    {
+     "move": "24/21 6/5",
+     "equity": -0.04369394853711128
+    },
+    {
+     "move": "13/10 6/5",
+     "equity": -0.04984438419342041
+    },
+    {
+     "move": "24/23 8/5",
+     "equity": -0.10410050302743912
+    },
+    {
+     "move": "24/23 6/3",
+     "equity": -0.10542350262403488
+    },
+    {
+     "move": "24/21 8/7",
+     "equity": -0.10758564621210098
+    },
+    {
+     "move": "13/10 8/7",
+     "equity": -0.1107185035943985
+    },
+    {
+     "move": "8/4",
+     "equity": -0.150120809674263
+    },
+    {
+     "move": "6/2",
+     "equity": -0.1779690831899643
+    },
+    {
+     "move": "6/5 6/3",
+     "equity": -0.18540742993354797
+    },
+    {
+     "move": "8/7 6/3",
+     "equity": -0.2031257450580597
+    },
+    {
+     "move": "8/7 8/5",
+     "equity": -0.3024224638938904
+    }
+   ]
+  }
+ },
+ {
+  "label": "opening-white-diceless",
+  "asymmetric": false,
+  "pos": {
+   "points": [
+    -2,
+    0,
+    0,
+    0,
+    0,
+    5,
+    0,
+    3,
+    0,
+    0,
+    0,
+    -5,
+    5,
+    0,
+    0,
+    0,
+    -3,
+    0,
+    -5,
+    0,
+    0,
+    0,
+    0,
+    2
+   ],
+   "bar": {
+    "white": 0,
+    "black": 0
+   },
+   "turn": "white",
+   "matchLength": 0
+  },
+  "gnubg": {
+   "source": "gnubg-cli",
+   "gnubgid": "4HPwATDgc/ABMA:MAEAAAAAAAAA",
+   "evaluate": [
+    0.5215029716491699,
+    0.15414568781852722,
+    0.007562342565506697,
+    0.12963874638080597,
+    0.007494349032640457
+   ],
+   "cube": {
+    "equities": {
+     "noDouble": 0.09,
+     "doublePass": 1.0,
+     "doubleTake": -0.228
+    },
+    "proper": "No double, beaver (25,9%)"
+   }
+  }
+ },
+ {
+  "label": "race-white-ahead-diced",
+  "asymmetric": true,
+  "pos": {
+   "points": [
+    3,
+    3,
+    3,
+    2,
+    2,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    -2,
+    -2,
+    -2,
+    -3,
+    -3,
+    -3
+   ],
+   "bar": {
+    "white": 0,
+    "black": 0
+   },
+   "turn": "white",
+   "dice": [
+    6,
+    4
+   ],
+   "matchLength": 0,
+   "plies": 0
+  },
+  "gnubg": {
+   "source": "gnubg-cli",
+   "gnubgid": "d7cNAAB3tw0AAA:MAETAAAAAAAA",
+   "hint": [
+    {
+     "move": "6/off 4/off",
+     "equity": 0.5687039494514465
+    },
+    {
+     "move": "6/2 6/off",
+     "equity": 0.4486890137195587
+    },
+    {
+     "move": "6/off 5/1",
+     "equity": 0.3751975893974304
+    }
+   ]
+  }
+ },
+ {
+  "label": "race-white-ahead-diceless",
+  "asymmetric": true,
+  "pos": {
+   "points": [
+    3,
+    3,
+    3,
+    2,
+    2,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    -2,
+    -2,
+    -2,
+    -3,
+    -3,
+    -3
+   ],
+   "bar": {
+    "white": 0,
+    "black": 0
+   },
+   "turn": "white",
+   "matchLength": 0
+  },
+  "gnubg": {
+   "source": "gnubg-cli",
+   "gnubgid": "d7cNAAB3tw0AAA:MAEAAAAAAAAA",
+   "evaluate": [
+    0.6689947843551636,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "cube": {
+    "equities": {
+     "doubleTake": 0.477,
+     "doublePass": 1.0,
+     "noDouble": 0.473
+    },
+    "proper": "Double, take"
+   }
+  }
+ },
+ {
+  "label": "bar-entry-white-diced",
+  "asymmetric": true,
+  "pos": {
+   "points": [
+    -2,
+    0,
+    0,
+    0,
+    0,
+    5,
+    0,
+    3,
+    0,
+    0,
+    0,
+    -5,
+    5,
+    0,
+    0,
+    0,
+    -3,
+    0,
+    -4,
+    0,
+    -1,
+    0,
+    0,
+    1
+   ],
+   "bar": {
+    "white": 1,
+    "black": 0
+   },
+   "turn": "white",
+   "dice": [
+    6,
+    4
+   ],
+   "matchLength": 0,
+   "plies": 0
+  },
+  "gnubg": {
+   "source": "gnubg-cli",
+   "gnubgid": "yHPwATDgc/ABUA:MAETAAAAAAAA",
+   "hint": [
+    {
+     "move": "bar/21*/15",
+     "equity": 0.23068134486675262
+    },
+    {
+     "move": "bar/21* 24/18",
+     "equity": 0.17779071629047394
+    },
+    {
+     "move": "bar/21* 13/7",
+     "equity": 0.16635198891162872
+    },
+    {
+     "move": "bar/21* 8/2",
+     "equity": 0.03977978229522705
+    }
+   ]
+  }
+ },
+ {
+  "label": "bearoff-white-diced",
+  "asymmetric": true,
+  "pos": {
+   "points": [
+    3,
+    3,
+    3,
+    3,
+    3,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    -4,
+    -4,
+    -5,
+    0,
+    0,
+    -2
+   ],
+   "bar": {
+    "white": 0,
+    "black": 0
+   },
+   "turn": "white",
+   "dice": [
+    5,
+    2
+   ],
+   "matchLength": 0,
+   "plies": 0
+  },
+  "gnubg": {
+   "source": "gnubg-cli",
+   "gnubgid": "43sPAAB3dwcAAA:MIEKAAAAAAAA",
+   "hint": [
+    {
+     "move": "5/off 2/off",
+     "equity": 0.9473608732223511
+    },
+    {
+     "move": "5/off 4/2",
+     "equity": 0.9337606430053711
+    },
+    {
+     "move": "5/3 5/off",
+     "equity": 0.9325958490371704
+    },
+    {
+     "move": "5/off 3/1",
+     "equity": 0.9281304478645325
+    }
+   ]
+  }
+ },
+ {
+  "label": "opening-white-match-5-2-diceless",
+  "asymmetric": true,
+  "pos": {
+   "points": [
+    -2,
+    0,
+    0,
+    0,
+    0,
+    5,
+    0,
+    3,
+    0,
+    0,
+    0,
+    -5,
+    5,
+    0,
+    0,
+    0,
+    -3,
+    0,
+    -5,
+    0,
+    0,
+    0,
+    0,
+    2
+   ],
+   "bar": {
+    "white": 0,
+    "black": 0
+   },
+   "turn": "white",
+   "matchLength": 7,
+   "score": {
+    "white": 5,
+    "black": 2
+   }
+  },
+  "gnubg": {
+   "source": "gnubg-cli",
+   "gnubgid": "4HPwATDgc/ABMA:MAHgAFAAEAAA",
+   "evaluate": [
+    0.5215029716491699,
+    0.15414568781852722,
+    0.007562342565506697,
+    0.12963874638080597,
+    0.007494349032640457
+   ],
+   "cube": {
+    "equities": {
+     "noDouble": -0.045,
+     "doublePass": 1.0,
+     "doubleTake": -1.023
+    },
+    "proper": "No double, take (48,4%)"
+   }
+  }
+ }
+]
