@@ -312,6 +312,20 @@ class MatchResult extends Model
     }
 
     /**
+     * Bu maçta admin oyuncu var mı (user_id VEYA opponent_user_id'nin biri admin)?
+     * Shadow analiz gate'i için: motor-faz3 ×2 ödülü admin maçlarında gizlenir.
+     */
+    public function involvesAdmin(): bool
+    {
+        $ids = array_filter([$this->user_id, $this->opponent_user_id]);
+        if (empty($ids)) {
+            return false;
+        }
+
+        return User::whereIn('id', $ids)->where('is_admin', true)->exists();
+    }
+
+    /**
      * HAKEM=gnubg: bu maçın hamle-hamle review'i (MatchReport/MatchSummary'nin yediği LogEntry[]).
      * .mat'i matText() (match_moves VEYA client log) ile kurar, GnuBgClient ile per-karar
      * loss/best/equity çıkarır. plies=2 sonucu DB kolonunda (gnubg_review) önbelleklenir -> ilk
