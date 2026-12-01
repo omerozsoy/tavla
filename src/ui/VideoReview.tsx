@@ -13,6 +13,14 @@ import './VideoReview.css'
 
 const NO_FROMS = new Set<number | 'bar'>()
 const NO_TARGETS = new Set<number | 'off'>()
+// Tüm haneler + off hedef: kullanıcı tahtadan sürükleyerek seçili turun hamlesini girer/düzeltir.
+const ALL_TARGETS = new Set<number | 'off'>([...Array(24).keys(), 'off'])
+
+// Board 0-tabanlı index (0..23) kullanır; notasyon oyuncu-perspektifi (notation.ts locName):
+// beyaz = index+1, siyah = 24-index; 'bar'/'off' aynen. boardPos hamle ÖNCESİ pozisyon olduğundan
+// sürüklenen from→to o turun hamlesini birebir kurar.
+const toNote = (loc: number | 'bar' | 'off', player: 'white' | 'black'): string =>
+  loc === 'bar' ? 'bar' : loc === 'off' ? 'off' : String(player === 'white' ? loc + 1 : 24 - loc)
 
 type Props = {
   jobId: number
@@ -30,6 +38,7 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
   const [log, setLog] = useState<LogEntry[]>(initialLog)
   const [sel, setSel] = useState(0)
   const [editing, setEditing] = useState<number | null>(null)
+  const [dragFrom, setDragFrom] = useState<number | 'bar' | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -71,6 +80,33 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
   const nameB = names?.[1] || 'Siyah'
 
   const patch = (i: number, p: Partial<VideoTurn>) => setTurns((ts) => editTurn(ts, i, p))
+
+  // Sürüklenebilir kaynaklar = sırası gelen oyuncunun taşlarını tutan haneler (+ kırık taş varsa bar).
+  // boardPos hamle ÖNCESİ pozisyondur -> from→to o turun hamlesini kurar. boardPos.turn mover (= turns[sel].p).
+  const dragReady = boardPos != null && turns[sel]?.k !== 'cube' && turns[sel]?.k !== 'end'
+  const froms = useMemo(() => {
+    const s = new Set<number | 'bar'>()
+    if (!dragReady || !boardPos) return s
+    const me = boardPos.turn
+    boardPos.points.forEach((v, i) => {
+      if ((me === 'white' && v > 0) || (me === 'black' && v < 0)) s.add(i)
+    })
+    if (boardPos.bar[me] > 0) s.add('bar')
+    return s
+  }, [boardPos, dragReady])
+
+  // Sürükle-bırak: from→to notasyon token'ı olarak seçili turun m'ine eklenir. Placeholder/boşsa sıfırdan.
+  const onDragDrop = (to: number | 'off') => {
+    if (!boardPos) return
+    const me = boardPos.turn
+    const from = dragFrom
+    setDragFrom(null)
+    if (from == null) return
+    const tok = `${toNote(from, me)}/${toNote(to, me)}`
+    const cur = (turns[sel]?.m ?? '').trim()
+    const base = cur === '' || cur === '—' ? '' : cur
+    patch(sel, { m: base ? `${base} ${tok}` : tok })
+  }
   const addAfter = (i: number) => { setTurns((ts) => insertTurn(ts, i + 1, { p: 'W', d: '', m: '' })); setEditing(i + 1) }
   const remove = (i: number) => { setTurns((ts) => deleteTurn(ts, i)); if (sel >= turns.length - 1) setSel(Math.max(0, turns.length - 2)) }
 
@@ -158,17 +194,26 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
             <div className="vr-board-wrap">
               <Board
                 state={boardPos}
-                selectableFroms={NO_FROMS}
-                targets={NO_TARGETS}
-                selectedFrom={null}
+                selectableFroms={dragReady ? froms : NO_FROMS}
+                targets={dragReady ? ALL_TARGETS : NO_TARGETS}
+                selectedFrom={dragFrom}
                 onSelectFrom={() => {}}
                 onSelectTarget={() => {}}
-                onDragFrom={() => {}}
+                onDragFrom={dragReady ? setDragFrom : () => {}}
+                onDragDrop={dragReady ? onDragDrop : undefined}
                 pipTop={pipCount(boardPos, 'black')}
                 pipBottom={pipCount(boardPos, 'white')}
                 cube={{ value: 1, owner: null }}
               />
-              <button type="button" className="vr-endpos" onClick={() => setSel(turns.length - 1)}>End Position</button>
+              {dragReady && (
+                <div className="vr-board-hint">Taşı sürükleyerek hamleyi gir · {(turns[sel]?.m ?? '').trim() || '—'}</div>
+              )}
+              <div className="vr-board-actions">
+                {dragReady && (
+                  <button type="button" className="vr-endpos" onClick={() => patch(sel, { m: '' })}>↺ Hamleyi temizle</button>
+                )}
+                <button type="button" className="vr-endpos" onClick={() => setSel(turns.length - 1)}>End Position</button>
+              </div>
             </div>
           ) : (
             <div className="vr-board-ph">Bu hamle için pozisyon yok</div>
