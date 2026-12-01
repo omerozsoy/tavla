@@ -95,11 +95,12 @@ export function shouldAutoRoll(
   isMoney = false,
   pref?: boolean | null,
 ): boolean {
-  // Kullanıcı oto-zarı kapattı: elle at — AMA yalnız küp teklif edebildiğin turlarda. Küp kararı
-  // veremiyorsan (ölü küp / küp rakipte / 1-puan / Crawford) elle atmanın anlamı yok (tek
-  // yapabildiğin zaten zar atmak), tercih ne olursa olsun oto-at. (3'lük maç, küp 4, skor 0-0 ->
-  // ölü küp -> katlama yok -> "Zar At"a basmak gereksiz tık; otomatik atılsın.)
-  if (pref === false && canDouble(m, turn, false, isMoney)) return false
+  // Kullanıcı oto-zarı KAPATTI (pref=false): HER tur elle at — küp kararı olmayan turlarda DA
+  // (ölü küp / küp rakipte / 1-puan / Crawford / barda kesin dans). "Kapalı kapalıdır" (kullanıcı
+  // direktifi 2026-12-02: "otomatikten çıkardım ama hâlâ oto atıyor"). Eskiden bu suppress YALNIZ
+  // canDouble iken geçerliydi (gözlem #38945) -> rakip küpü aldıktan sonra / Crawford oyununda /
+  // ölü küpte anahtar KAPALI olsa bile oto-atıyordu. Artık KAPALI = koşulsuz elle.
+  if (pref === false) return false
   // KUP TEKLIF EDEBILIYORSAM oto-zar YOK (kullanici direktifi) — AMA kullanıcı pref=true ile açıkça
   // istediyse küp fırsatını atlayıp oto-atmaya razıdır (menüdeki uyarı bunu belirtir).
   if (pref !== true && turnsPlayed > 0 && canDouble(m, turn, false, isMoney)) return false
