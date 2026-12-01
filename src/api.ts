@@ -464,6 +464,7 @@ export interface VideoUploadMeta {
 export async function videoUpload(
   file: Blob,
   meta: VideoUploadMeta,
+  onProgress?: (pct: number) => void,
 ): Promise<{ id: number; status: VideoStatus; frame_url: string | null }> {
   const token = getToken()
   const gate = getGate()
@@ -473,21 +474,24 @@ export async function videoUpload(
   if (meta.title) fd.append('title', meta.title)
   if (meta.winner) fd.append('winner', meta.winner)
   if (meta.loser) fd.append('loser', meta.loser)
-  const res = await fetch(`${API_URL}/video/upload`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(gate ? { 'X-Site-Gate': gate } : {}),
-    },
-    body: fd,
+  // XHR (fetch'in aksine upload.onprogress verir -> büyük video % göstergesi).
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${API_URL}/video/upload`)
+    xhr.setRequestHeader('Accept', 'application/json')
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    if (gate) xhr.setRequestHeader('X-Site-Gate', gate)
+    xhr.upload.onprogress = (e) => {
+      if (onProgress && e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100))
+    }
+    xhr.onload = () => {
+      const data = xhr.responseText ? JSON.parse(xhr.responseText) : {}
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data)
+      else reject(new ApiError(xhr.status, (data as { message?: string }).message || 'Yükleme başarısız', (data as { errors?: Record<string, string[]> }).errors))
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'Ağ hatası (yükleme)'))
+    xhr.send(fd)
   })
-  const text = await res.text()
-  const data = text ? JSON.parse(text) : {}
-  if (!res.ok) {
-    throw new ApiError(res.status, (data as { message?: string }).message || 'Yükleme başarısız', (data as { errors?: Record<string, string[]> }).errors)
-  }
-  return data
 }
 
 /** Oturtulan geometriyi kaydet -> isleme kuyruguna al. */

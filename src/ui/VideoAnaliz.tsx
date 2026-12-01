@@ -135,6 +135,7 @@ function TekliTab({ onReview, reviewing }: { onReview: (id: number) => void; rev
   const [frameUrl, setFrameUrl] = useState<string | null>(null)
   const [geom, setGeom] = useState<Geometry | null>(null)
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState(0)
   const [err, setErr] = useState<string | null>(null)
 
   // Aligner karesi (auth'lu blob) — job uploaded olunca çek, temizlikte revoke et.
@@ -159,10 +160,10 @@ function TekliTab({ onReview, reviewing }: { onReview: (id: number) => void; rev
 
   async function submit() {
     if (!canSubmit(file, matchLength) || busy) return
-    setBusy(true); setErr(null)
+    setBusy(true); setErr(null); setProgress(0)
     try {
       const meta: VideoUploadMeta = { match_length: matchLength!, title: title || undefined, winner: winner || undefined, loser: loser || undefined }
-      const r = await videoUpload(file!, meta)
+      const r = await videoUpload(file!, meta, setProgress)
       setJob({ id: r.id, status: r.status, progress: 0 })
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Yükleme başarısız')
@@ -232,8 +233,14 @@ function TekliTab({ onReview, reviewing }: { onReview: (id: number) => void; rev
       <label className="va-field"><span>Kazanan</span><input value={winner} onChange={(e) => setWinner(e.target.value)} /></label>
       <label className="va-field"><span>Kaybeden</span><input value={loser} onChange={(e) => setLoser(e.target.value)} /></label>
       {err && <p className="va-err">{err}</p>}
+      {busy && (
+        <div className="va-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+          <div className="va-progress-fill" style={{ width: `${progress}%` }} />
+          <span className="va-progress-txt">{progress < 100 ? `Yükleniyor… %${progress}` : 'Sunucu işliyor…'}</span>
+        </div>
+      )}
       <button type="submit" className="va-primary" disabled={!canSubmit(file, matchLength) || busy}>
-        {busy ? 'Yükleniyor…' : 'Yükle'}
+        {busy ? (progress < 100 ? `Yükleniyor… %${progress}` : 'İşleniyor…') : 'Yükle'}
       </button>
     </form>
   )
