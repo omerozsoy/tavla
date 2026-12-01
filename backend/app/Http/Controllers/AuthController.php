@@ -28,6 +28,7 @@ use App\Support\Brand;
 use App\Support\DuelService;
 use App\Support\EmailVerification;
 use App\Support\MatchFinalize;
+use App\Support\MotorShadow;
 use App\Support\NicknameFilter;
 use App\Support\RankProgress;
 use App\Support\RankService;
@@ -1028,6 +1029,8 @@ class AuthController extends Controller
             } catch (\Throwable $e) {
                 Log::warning('snowie dispatch hata', ['err' => $e->getMessage()]);
             }
+            // Motor shadow — additive, kapı kendi içinde (motor_shadow=false ise no-op).
+            MotorShadow::dispatchIfEnabled($result->id);
         }
 
         // WXP odullendir (kazanan + desteklenen tur/uzunluk). Idempotent + transaction-safe.

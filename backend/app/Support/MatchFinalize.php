@@ -62,6 +62,8 @@ class MatchFinalize
                     AnalyzeMatchPrJob::dispatch($r->id)->onConnection(config('queue.analysis_connection'));
                     // TEK PR KAYNAĞI: backstop satırının otoriter PR'ı da Snowie'den (idempotent).
                     AnalyzeMatchSnowieJob::dispatch($r->id)->onConnection(config('queue.analysis_connection'));
+                    // Motor shadow — additive, kapı kendi içinde (motor_shadow=false ise no-op).
+                    MotorShadow::dispatchIfEnabled($r->id);
                 }
                 // Şans: boş ve karantina (UNAVAILABLE) değilse kuyruğa al.
                 if ($r->luck_mwc === null && $r->luck_method !== 'TAVLAI_LUCK_UNAVAILABLE') {

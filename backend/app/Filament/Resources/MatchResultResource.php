@@ -103,7 +103,7 @@ class MatchResultResource extends Resource
                 $query->select([
                     'id', 'created_at', 'user_id', 'opponent_name', 'opponent_rating', 'won',
                     'score_self', 'score_opp', 'match_type', 'match_length', 'classic', 'pr', 'gnubg_pr',
-                    'stake', 'opponent_pr', 'gnubg_checker_pr', 'gnubg_cube_pr', 'luck_emg',
+                    'stake', 'opponent_pr', 'gnubg_checker_pr', 'gnubg_cube_pr', 'motor_pr', 'luck_emg',
                     'rating_after', 'delta', 'room_code',
                 ])->selectRaw("(log IS NOT NULL AND log <> '') AS has_log");
                 // COIN KAZANÇ/KAYIP: match_results.stake GÜVENİLMEZ (potluda bile 0). Gerçek ödeme
@@ -215,6 +215,10 @@ class MatchResultResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('gnubg_cube_pr')->label('TavlaTV cube')
                     ->formatStateUsing(fn ($state) => $state === null ? '—' : number_format((float) $state, 2))
+                    ->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('motor_pr')->label('Motor PR')
+                    ->formatStateUsing(fn ($state) => $state === null ? '—' : number_format((float) $state, 2))
+                    ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 // Şans (equity) — gnubg luck_emg (tek yetkili; istemci HAM 'luck' kolonu kaldırıldı).
                 Tables\Columns\TextColumn::make('luck_emg')->label('Şans')

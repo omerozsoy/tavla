@@ -2,6 +2,7 @@
 
 namespace App\Services\GnuBg;
 
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -380,7 +381,7 @@ class GnuBgClient
             foreach ($chunk as $k => $p) {
                 $resp = $responses[(string) $k] ?? null;
                 try {
-                    if ($resp instanceof \Illuminate\Http\Client\Response && $resp->ok()) {
+                    if ($resp instanceof Response && $resp->ok()) {
                         $out[$k] = $resp->json();
 
                         continue;
@@ -548,7 +549,7 @@ class GnuBgClient
      * Mat Analiz FAZ 2: yüklenen .mat maçını HAMLE-HAMLE analiz eder (görüntüleyici için).
      * Doner: ['ok'=>bool, 'matchLength'=>?int, 'names'=>[..], 'log'=>[LogEntry-uyumlu...]] veya hata.
      */
-    public function reviewMatch(string $mat, int $plies = 2, ?string $progressKey = null, ?string $affinity = null, int $timeout = 600): ?array
+    public function reviewMatch(string $mat, int $plies = 2, ?string $progressKey = null, ?string $affinity = null, int $timeout = 600, ?string $baseOverride = null): ?array
     {
         $payload = ['mat' => $mat, 'plies' => $plies];
         if ($progressKey !== null && $progressKey !== '') {
@@ -559,7 +560,10 @@ class GnuBgClient
         // $timeout: maç-sonu CacheMatchReviewJob 600 (worker --timeout=600) ister; WarmMatchAnalysisJob
         // worker --timeout=300 olduğundan DAHA KISA geçer -> yavaş gnubg'de worker SIGALRM ile ölmek
         // yerine curl-28 ile sessizce vazgeçer (MaxAttemptsExceededException + 🔴 500 alarmı ÜRETMEZ).
-        return $this->tryHeavy('/reviewmatch', $payload, $timeout, $affinity)
+        // $baseOverride: motor yönlendirme — doluysa YALNIZCA o URL denenir, gnubg heavy havuzuna DÜŞMEZ.
+        $override = $baseOverride !== null ? [$baseOverride] : null;
+
+        return $this->tryHeavy('/reviewmatch', $payload, $timeout, $affinity, $override)
             ?? ['ok' => false, 'error' => 'heavy-unavailable'];
     }
 
@@ -571,9 +575,9 @@ class GnuBgClient
      * Shuffle'la yük dağılır ama 3. eşzamanlı review 2 instance'lı havuzda birine kuyruklanabilir (kabul
      * edilen tavan; havuzu büyüterek azaltılır). Failover yalnız DOWN/erişilemez instance içindir.
      */
-    private function tryHeavy(string $path, array $payload, int $timeout, ?string $affinity = null): ?array
+    private function tryHeavy(string $path, array $payload, int $timeout, ?string $affinity = null, ?array $basesOverride = null): ?array
     {
-        $bases = $this->heavyBases($affinity);
+        $bases = $basesOverride ?? $this->heavyBases($affinity);
         $last = count($bases) - 1;
         foreach ($bases as $i => $base) {
             try {
