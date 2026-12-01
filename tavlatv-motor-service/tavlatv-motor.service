@@ -1,0 +1,33 @@
+[Unit]
+Description=TavlaTV Motor servis adaptörü (HTTP → TavlaTVMotor engine)
+After=network.target
+# Bounded crash-loop: sonsuz döngüden korunmak için 300s içinde en fazla 20 deneme.
+StartLimitIntervalSec=300
+StartLimitBurst=20
+
+[Service]
+Type=simple
+# GNUBG_SECRET: backend .env ile AYNI uzun-rastgele değer (ortak secret).
+# TAVLATV_MOTOR_PATH: TavlaTVMotor motor dosyalarının bulunduğu dizin
+#   (tavlatv_server.py + engine/* + met.py vs.). shared/tavlatv-motor/ gibi.
+# TAVLATV_MOTOR_PORT: varsayılan 8110; havuz kurulumda port başına bir instance.
+Environment=TAVLATV_MOTOR_PORT=8110
+Environment=GNUBG_SECRET=CHANGE_ME_UZUN_RASTGELE
+Environment=TAVLATV_MOTOR_PATH=/home/tavla/shared/tavlatv-motor
+# WorkingDirectory: servis Python dosyalarının dizini (adapter.py, contract.py …).
+# Gerçek provizyonda bu yol provision-tavlatv-motor.sh tarafından kurulur.
+WorkingDirectory=/opt/tavlatv-motor-service
+# Venv yolu provision adımında kurulur (provision-tavlatv-motor.sh bakınız).
+ExecStart=/opt/tavlatv-motor-service/.venv/bin/python /opt/tavlatv-motor-service/adapter.py
+Restart=always
+RestartSec=3
+# Yetki sertleştirme (gnubg-analysis.service ile aynı desen).
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+# NOTE: Gerçek provizyonu (shared blob kurulumu, venv, numpy/onnxruntime)
+# ve PHP GnuBgClient kesim planını provision-tavlatv-motor.sh + takip planı
+# (task-10-brief.md §Takip planları) kapsar — bu dosya ŞABLON'dur.
+
+[Install]
+WantedBy=multi-user.target

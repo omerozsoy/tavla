@@ -91,17 +91,57 @@ class Handler(BaseHTTPRequestHandler):
         if not self._require_auth():
             return
 
-        if self.path == "/analyze":
-            pos = self._read_json_body()
-            # analyze_response dispatches diced vs diceless internally.
-            import contract
-            with _GLOBAL_LOCK:
-                res = contract.analyze_response(pos)
-            self._send_json(200, res)
-            return
+        import contract
 
-        # future endpoints go here (task 6+)
-        self._send_json(404, {"error": "not found"})
+        try:
+            if self.path == "/analyze":
+                pos = self._read_json_body()
+                # analyze_response dispatches diced vs diceless internally.
+                with _GLOBAL_LOCK:
+                    res = contract.analyze_response(pos)
+                self._send_json(200, res)
+                return
+
+            if self.path == "/reviewmatch":
+                body = self._read_json_body()
+                mat = body.get("mat")
+                if not mat:
+                    self._send_json(400, {"error": "missing-mat"})
+                    return
+                plies = int(body.get("plies", 2) or 2)
+                progress_key = body.get("progressKey")
+                with _GLOBAL_LOCK:
+                    res = contract.reviewmatch_response(mat, plies, progress_key)
+                self._send_json(200, res)
+                return
+
+            if self.path == "/analyzematch":
+                body = self._read_json_body()
+                mat = body.get("mat")
+                if not mat:
+                    self._send_json(400, {"error": "missing-mat"})
+                    return
+                plies = int(body.get("plies", 2) or 2)
+                with _GLOBAL_LOCK:
+                    res = contract.analyzematch_response(mat, plies)
+                self._send_json(200, res)
+                return
+
+            if self.path == "/matchluck":
+                body = self._read_json_body()
+                mat = body.get("mat")
+                selftest = bool(body.get("selftest", mat is None))
+                with _GLOBAL_LOCK:
+                    res = contract.matchluck_response(mat, selftest)
+                self._send_json(200, res)
+                return
+
+            self._send_json(404, {"error": "not found"})
+
+        except (ValueError, KeyError, TypeError) as exc:
+            self._send_json(400, {"error": "bad-request", "detail": str(exc)})
+        except Exception as exc:  # noqa: BLE001
+            self._send_json(500, {"error": "internal", "detail": str(exc)})
 
     def do_GET(self):  # noqa: N802
         self._dispatch_get()
