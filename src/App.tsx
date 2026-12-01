@@ -9052,6 +9052,14 @@ export default function App() {
       setShowAuth(true)
       return
     }
+    // Insan aramasi acikken (mm_waiting seeker sunucuda ~2dk CANLI) AI/bot macina gecis: seeker'i
+    // IPTAL et. Yoksa arkada insan rakip eslesir, oyuncu baska macta (AI) oldugu icin o odaya HIC
+    // girmez -> sunucu ABANDON -> haksiz ranked 0-7 kayip + rating dususu. (onHome fix'inin kardesi:
+    // "lokal teardown != sunucu seeker iptali"; orada Ana Sayfa, burada AI/bot-maci yolu acikti.)
+    if (opts.mode !== 'online' && (awaitingMatchRef.current || room?.status === 'mm_waiting')) {
+      cancelMatchmake().catch(() => {})
+      awaitingMatchRef.current = false
+    }
     // Onceki BITMIS macin sonuc state'ini (matchOver kaynagi match + gameEnd) setup KAPANMADAN
     // ONCE temizle. Arama/board early-return'leri !matchOver'a bagli; matchOver stale iken
     // setSetup(null) render'i bir kare eski MatchResult'i FLASH ediyordu (sonra arama gelir).
