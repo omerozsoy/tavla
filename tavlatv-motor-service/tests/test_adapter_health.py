@@ -1,4 +1,11 @@
 """Task 1 tests: health + auth skeleton."""
+import pytest
+
+
+def test_make_server_rejects_empty_secret():
+    import adapter
+    with pytest.raises(ValueError):
+        adapter.make_server("")
 
 
 def test_health_no_secret_ok(client):

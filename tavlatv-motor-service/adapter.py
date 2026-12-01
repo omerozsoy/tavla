@@ -81,6 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": "not found"})
 
     def _dispatch_post(self):
+        # Auth is centralised here — task 4+ handlers must NOT re-check auth.
         if not self._require_auth():
             return
         # future endpoints go here (task 4+)
@@ -106,6 +107,8 @@ class _ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
 
 
 def make_server(secret: str, port: int | None = None) -> _ThreadingHTTPServer:
+    if not secret:
+        raise ValueError("secret must not be empty")
     if port is None:
         port = int(os.environ.get("TAVLATV_MOTOR_PORT", "8110"))
     return _ThreadingHTTPServer(("127.0.0.1", port), Handler, secret)
