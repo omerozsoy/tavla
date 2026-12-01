@@ -80,11 +80,31 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send_json(404, {"error": "not found"})
 
+    def _read_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        if not length:
+            return {}
+        return json.loads(self.rfile.read(length) or b"{}")
+
     def _dispatch_post(self):
         # Auth is centralised here — task 4+ handlers must NOT re-check auth.
         if not self._require_auth():
             return
-        # future endpoints go here (task 4+)
+
+        if self.path == "/analyze":
+            pos = self._read_json_body()
+            dice = pos.get("dice") or []
+            if len([d for d in dice if d]) >= 2:
+                import contract
+                with _GLOBAL_LOCK:
+                    res = contract.analyze_response(pos)
+                self._send_json(200, res)
+                return
+            # TODO(Task 5): diceless branch → evaluate + cube decision.
+            self._send_json(400, {"error": "diceless /analyze not yet implemented"})
+            return
+
+        # future endpoints go here (task 6+)
         self._send_json(404, {"error": "not found"})
 
     def do_GET(self):  # noqa: N802
