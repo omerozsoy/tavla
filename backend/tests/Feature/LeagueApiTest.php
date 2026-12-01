@@ -69,6 +69,42 @@ class LeagueApiTest extends TestCase
             ->assertJson(['message' => 'Başvuru için Premium üyelik gerekir.']);
     }
 
+    public function test_admin_can_post_announcement_and_it_appears_in_show(): void
+    {
+        $season = LeagueRuntime::createSeason();
+        Sanctum::actingAs($this->admin());
+        $res = $this->postJson("/api/league/{$season->id}/announce", ['message' => 'Lig başladı!'])->assertOk();
+        $anns = $res->json('season.announcements');
+        $this->assertCount(1, $anns);
+        $this->assertSame('Lig başladı!', $anns[0]['message']);
+
+        // Açık show() yanıtında da görünür (misafir dahil).
+        $body = $this->getJson("/api/league/{$season->id}")->assertOk()->json();
+        $this->assertSame('Lig başladı!', $body['season']['announcements'][0]['message']);
+    }
+
+    public function test_non_admin_cannot_post_announcement(): void
+    {
+        $season = LeagueRuntime::createSeason();
+        Sanctum::actingAs($this->premium());
+        $this->postJson("/api/league/{$season->id}/announce", ['message' => 'X'])->assertStatus(403);
+        $this->assertCount(0, $this->getJson("/api/league/{$season->id}")->json('season.announcements'));
+    }
+
+    public function test_admin_can_edit_and_delete_announcement(): void
+    {
+        $season = LeagueRuntime::createSeason();
+        Sanctum::actingAs($this->admin());
+        $annId = $this->postJson("/api/league/{$season->id}/announce", ['message' => 'ilk'])
+            ->json('season.announcements.0.id');
+
+        $edited = $this->postJson("/api/league/{$season->id}/announce/{$annId}", ['message' => 'düzeltildi'])->assertOk();
+        $this->assertSame('düzeltildi', $edited->json('season.announcements.0.message'));
+
+        $deleted = $this->deleteJson("/api/league/{$season->id}/announce/{$annId}")->assertOk();
+        $this->assertCount(0, $deleted->json('season.announcements'));
+    }
+
     public function test_show_exposes_no_email(): void
     {
         $season = LeagueRuntime::createSeason();
