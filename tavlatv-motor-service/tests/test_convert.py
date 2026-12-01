@@ -94,40 +94,25 @@ def test_own_x_contains_only_on_roll_pieces():
     """White on roll: X contains white pieces (direct i+1), O contains black (24-i)."""
     pos = _pos(turn="white")
     X, O = structured_to_own(pos)
-    # Opening white: idx 5→pt6, 7→pt8, 12→pt13, 23→pt24
-    assert set(k for k in X if k != 25) == {6, 8, 13, 24}
-    # Opening black: idx 0→24, 11→13, 16→8, 18→6
-    assert set(k for k in O if k != 25) == {6, 8, 13, 24}
+    # Opening white: idx 5→pt6(5), 7→pt8(3), 12→pt13(5), 23→pt24(2)
+    assert {k: v for k, v in X.items() if k != 25} == {6: 5, 8: 3, 13: 5, 24: 2}
+    # Opening black: idx 0→pt24(2), 11→pt13(5), 16→pt8(3), 18→pt6(5)
+    assert {k: v for k, v in O.items() if k != 25} == {24: 2, 13: 5, 8: 3, 6: 5}
 
 
 def test_own_x_contains_only_on_roll_pieces_black():
     """Black on roll: X=black (24-i), O=white (i+1)."""
     pos = _pos(turn="black")
     X, O = structured_to_own(pos)
-    # Black on roll: X=black pieces via 24-i: idx 0→24, 11→13, 16→8, 18→6
-    assert set(k for k in X if k != 25) == {6, 8, 13, 24}
-    # White becomes O via i+1: idx 5→6, 7→8, 12→13, 23→24
-    assert set(k for k in O if k != 25) == {6, 8, 13, 24}
+    # Black on roll: X=black pieces via 24-i: idx 0→pt24(2), 11→pt13(5), 16→pt8(3), 18→pt6(5)
+    assert {k: v for k, v in X.items() if k != 25} == {24: 2, 13: 5, 8: 3, 6: 5}
+    # White becomes O via i+1: idx 5→pt6(5), 7→pt8(3), 12→pt13(5), 23→pt24(2)
+    assert {k: v for k, v in O.items() if k != 25} == {6: 5, 8: 3, 13: 5, 24: 2}
 
 
 # ---------------------------------------------------------------------------
 # ASYMMETRIC DIRECTIONAL TEST — cannot be passed by mirror/sign flip
 # ---------------------------------------------------------------------------
-
-def test_near_winner_on_roll_wins():
-    """On-roll player has 2 pieces in home, opponent has all 15 far away.
-    win must be >> 0.9. If mapping is mirrored this would give win << 0.1.
-    """
-    # On-roll (white) has 2 pieces at point 1 (home/near bear-off)
-    # Opponent (black) has 15 pieces at point 1 of their own board = point 24 in structured.
-    # structured: white at index 0 (pt1), black at index 23 (pt24).
-    pts = [0] * 24
-    pts[0] = 2       # white 2 pieces at point 1 (near bear-off for white... wait)
-    # Actually: in gnubg structured for white=on-roll, own pt 1 is "home" near bear-off.
-    # From the mapping: white at structured index i → own_X point i+1.
-    # own_X point 1 (closest to bear-off when moving low→high? No.)
-    # Let's use the TVID oracle below instead — this test verifies via oracle.
-    pass
 
 
 def test_tvid_oracle_round_trip():
