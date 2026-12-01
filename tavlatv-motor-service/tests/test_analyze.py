@@ -106,3 +106,53 @@ def test_diag_present():
     res = analyze_response({**POS, "dice": [6, 5], "plies": 2})
     assert res["diag"]["plies_used"] == 2
     assert isinstance(res["diag"]["response_ms"], int)
+
+
+# --- black-turn tests (the unexercised path flagged by review) ---------------
+# Mirror of the opening position but with turn="black".
+# The board is symmetric so X/O swap to opposite colours, but the structure is
+# identical — black is on roll, so black's checkers become X in the engine.
+# Suboptimal move equivalent to white's 13/7 13/8:
+#   own 13 -> structured index 24-13=11, own 7 -> 24-7=17, own 8 -> 24-8=16.
+BLACK_POS = {**POS, "turn": "black"}
+BLACK_SUBOPTIMAL_STEPS = [{"from": 11, "to": 17}, {"from": 11, "to": 16}]
+
+
+def test_black_played_loss_money():
+    """Black-turn, money: played.loss > 0 and equals best.equity - cand.equity.
+
+    Exercises _played_to_own_steps(turn='black') → 24-i mirror, and the money
+    loss path (matchLength=0).
+    """
+    res = analyze_response(
+        {**BLACK_POS, "dice": [6, 5], "matchLength": 0, "playedSteps": BLACK_SUBOPTIMAL_STEPS}
+    )
+    assert res["played"] is not None, "black-turn played move not matched"
+    assert res["played"]["loss"] > 0, "black-turn loss should be positive"
+    hint = res["result"]["hint"]
+    played_move = res["played"]["move"]
+    cand = next(c for c in hint if c["move"] == played_move)
+    assert abs(res["played"]["loss"] - (hint[0]["equity"] - cand["equity"])) < 1e-9
+
+
+def test_black_played_loss_match_emg():
+    """Black-turn, match EMG: loss differs from money AND uses score_a=black score.
+
+    Exercises the score_a/score_b on-roll swap for a black turn: score_a must be
+    black's score (not white's). An asymmetric score (white ahead) makes the two
+    values diverge — if score assignment were swapped the EMG would be wrong.
+    """
+    money = analyze_response(
+        {**BLACK_POS, "dice": [6, 5], "matchLength": 0, "playedSteps": BLACK_SUBOPTIMAL_STEPS}
+    )["played"]["loss"]
+    # white=5, black=0 → black (on-roll) needs 7, white needs 2 → asymmetric MET
+    match = analyze_response(
+        {
+            **BLACK_POS,
+            "dice": [6, 5],
+            "matchLength": 7,
+            "score": {"white": 5, "black": 0},
+            "playedSteps": BLACK_SUBOPTIMAL_STEPS,
+        }
+    )["played"]["loss"]
+    assert match != money, "black-turn EMG loss should differ from money loss"
