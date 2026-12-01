@@ -7460,13 +7460,20 @@ export default function App() {
   }, [animOn])
   // HYDRATE: girişte sunucudaki tercihleri (users.prefs) uygula -> web'de seçtiğin tahta/tema/
   // ses/dil app'te de gelir (ve tersi). Kullanıcı başına BİR kez (ref); sonraki setUser çağrıları
-  // (coin/rating tazeleme) canlı değişikliği EZMESİN. Boş prefs = ilk kez; yerel değerler zaten
-  // yazma effektlerince yüklenir (ref set ETMEyiz ki prefs dolunca hydrate çalışsın).
+  // (coin/rating tazeleme) canlı değişikliği EZMESİN.
+  // 🔑 KÖK FİX (2026-12-02, "oto-zarı kapattım ama hâlâ atıyor"): ref İLK user yüklemesinde —
+  // prefs null olsa BİLE — kilitlenir. login/me DAİMA tam user+prefs döndürür (prefs=null yalnız
+  // hiç tercih yapmamış kullanıcıda), yani "prefs sonradan dolar" durumu YOK. Eskiden boş prefs'te
+  // ref set EDİLMİYORDU -> kullanıcı oto-zarı AÇ/KAPA yaptıktan SONRA gelen bir setUser(await me())
+  // (coin/plan tazeleme) sunucudaki eski '1'i taşıyıp hydrate'i GEÇ tetikliyor, setAutoRoll(true)
+  // ile kullanıcının "kapalı"sını EZİYORDU -> zar yine otomatik atılıyordu. Artık ilk yüklemede
+  // kilitlenince sonraki me() çağrıları yerel toggle'ı asla ezmez.
   const prefsHydratedRef = useRef<number | null>(null)
   useEffect(() => {
-    const p = user?.prefs
-    if (!user?.id || !p || prefsHydratedRef.current === user.id) return
-    prefsHydratedRef.current = user.id
+    if (!user?.id || prefsHydratedRef.current === user.id) return
+    prefsHydratedRef.current = user.id // kullanıcı yüklendi -> BİR kez kilitle (prefs null olsa da)
+    const p = user.prefs
+    if (!p) return // sunucuda tercih yok (ilk kez) -> yerel değerler korunur, uygulanacak bir şey yok
     writePrefsToStorage(p)
     if (p['tavla.theme'] === 'dark' || p['tavla.theme'] === 'light') setTheme(p['tavla.theme'])
     if (p['tavla.board']) setBoardTheme(p['tavla.board'])
