@@ -7,7 +7,12 @@ analyze_response(pos) builds the diced (len(dice)>=2) /analyze payload:
     move, with loss = money equity diff (matchLength=0) or match EMG (>0).
 
 Coordinate reconciliation (the crux) — see _played_to_own_steps.
+
+Task 6: reviewmatch_response(mat_text, plies, progress_key) — the AUTHORITATIVE
+move-by-move PR log (consumed by PHP prFromReviewLog). See bottom of file.
 """
+import os
+import re
 import time
 
 from convert import board_signature, move_to_steps, structured_to_own
@@ -249,3 +254,285 @@ def analyze_response(pos: dict) -> dict:
             "response_ms": int((time.monotonic() - t0) * 1000),
         },
     }
+
+
+# ===========================================================================
+# Task 6: /reviewmatch — move-by-move PR log (AUTHORITATIVE PR source)
+# ===========================================================================
+# The .mat text is parsed into games of (color, kind, data) decisions, replayed
+# from the opening, and each decision is scored with the SAME engine + loss unit
+# as Task 4/5. The log feeds PHP AnalysisOrchestrator::prFromReviewLog.
+#
+# Why a self-contained .mat parser here (not tavlatv_match.parse_mat): the engine
+# parser emits ONLY dice+move entries — it drops cube actions (Doubles/Takes/Drops)
+# and per-game start scores, both REQUIRED for correct cube entries and match-play
+# EMG. This parser is a faithful port of the production gnubg service's
+# _parse_mat_games (left column = white, right = black; cube tokens; game scores).
+
+_MAT_GAME_RE = re.compile(r"^\s*Game\s+(\d+)\s*$", re.I)
+_MAT_ROW_RE = re.compile(r"^\s*(\d+)\)(.*)$")
+_MAT_MATCHLEN_RE = re.compile(r"(\d+)\s+point\s+match", re.I)
+_CUBE_TOKENS = {
+    "doubles": "double", "takes": "take", "drops": "drop", "beavers": "beaver",
+    "accepts": "take", "rejects": "drop",
+}
+
+
+def _mat_entry(text):
+    """One .mat column -> ('move', {dice, notation}) | ('cube', act) | ('result', None) | None."""
+    t = (text or "").strip()
+    if not t:
+        return None
+    low = t.lower()
+    for k, act in _CUBE_TOKENS.items():
+        if low.startswith(k):
+            return ("cube", act)
+    if low.startswith("wins") or low.startswith("losses"):
+        return ("result", None)
+    m = re.match(r"^(\d+):\s*(.*)$", t)
+    if m:
+        d = m.group(1)
+        dice = [int(d[0]), int(d[1])] if len(d) >= 2 else []
+        return ("move", {"dice": dice, "notation": m.group(2).strip()})
+    return None
+
+
+def _parse_mat_games(mat_text):
+    """.mat text -> (match_len, names, games, game_scores). Port of gnubg service.
+
+    games[i] = [(color, kind, data), ...] in file order; color 'white' (left
+    column / Player1) or 'black' (right column / Player2). game_scores[i] =
+    {white, black} start score (match-play MWC needs it; 0-0 inflates cube PR).
+    """
+    names = None
+    # Player line = "P1 : P2". Skip the match-length line and the game-header
+    # "P1 : score   P2 : score" line (both halves end in a bare number).
+    for cand in re.finditer(r"^\s*(\S.*?)\s*:\s*(\S.*?)\s*$", mat_text, re.M):
+        lhs, rhs = cand.group(1).strip(), cand.group(2).strip()
+        if "point match" in cand.group(0).lower():
+            continue
+        if re.fullmatch(r"-?\d+", rhs) or "  " in rhs:  # score header / two columns
+            continue
+        names = [lhs or "White", rhs or "Black"]
+        break
+    ml = _MAT_MATCHLEN_RE.search(mat_text)
+    match_len = int(ml.group(1)) if ml else 0
+    games = []
+    game_scores = []
+    cur = None
+    col = None  # right-column absolute char offset (detected per game header)
+    for line in mat_text.splitlines():
+        if _MAT_GAME_RE.match(line):
+            cur = []
+            games.append(cur)
+            game_scores.append({"white": 0, "black": 0})
+            col = None
+            continue
+        # Game header "P1 : score   P2 : score" -> right column offset + start score.
+        if cur is not None and col is None:
+            hm = re.match(r"^(\s*\S.*?:\s*-?\d+)\s{2,}(\S.*?:\s*-?\d+)\s*$", line)
+            if hm:
+                col = hm.start(2)
+                m1 = re.search(r"(-?\d+)\s*$", hm.group(1))
+                m2 = re.search(r"(-?\d+)\s*$", hm.group(2))
+                if m1 and m2 and game_scores:
+                    game_scores[-1] = {"white": int(m1.group(1)), "black": int(m2.group(1))}
+                continue
+        rm = _MAT_ROW_RE.match(line)
+        if not rm or cur is None:
+            continue
+        if col is not None and 0 < col <= len(line):
+            left = re.sub(r"^\s*\d+\)\s*", "", line[:col]).strip()
+            right = line[col:].strip()
+        else:
+            body = rm.group(2)
+            lead = len(body) - len(body.lstrip())
+            parts = re.split(r"\s{3,}", body.strip())
+            if len(parts) >= 2:
+                left, right = parts[0], parts[1]
+            elif len(parts) == 1:
+                left, right = ("", parts[0]) if lead >= 25 else (parts[0], "")
+            else:
+                left, right = "", ""
+        le = _mat_entry(left)
+        if le:
+            cur.append(("white",) + le)
+        rre = _mat_entry(right)
+        if rre:
+            cur.append(("black",) + rre)
+    return match_len, names, games, game_scores
+
+
+# ---- progress (frontend poll parity; degrades gracefully off Linux) --------
+_PROGRESS_DIR = "/dev/shm/tavla-review"
+
+
+def _write_progress(key, done, total):
+    """Write {done,total} to /dev/shm/tavla-review/{key}.json (atomic). Off a
+    tmpfs-less host (Windows/dev) the makedirs/open fails -> swallow, never crash."""
+    if not key:
+        return
+    k = re.sub(r"[^A-Za-z0-9_-]", "", str(key))[:64]
+    if not k:
+        return
+    try:
+        import json
+        os.makedirs(_PROGRESS_DIR, exist_ok=True)
+        path = os.path.join(_PROGRESS_DIR, k + ".json")
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"done": int(done), "total": int(total), "ts": time.time()}, f)
+        os.replace(tmp, path)  # atomic -> poll never reads a half file
+    except Exception:
+        pass  # ponytail: best-effort progress; absence of /dev/shm is non-fatal
+
+
+def _played_own_steps(notation):
+    """.mat standard notation -> own-numbering steps for the ON-ROLL player.
+
+    For the on-roll player the .mat point numbers ARE own numbering (home 1-6,
+    far 19-24) — identical to the frame analyze_moves' candidate notation uses —
+    so played & candidate boards are directly comparable via board_signature.
+    """
+    import tavlatv_match as tm
+    return [{"from": f, "to": t} for f, t in tm.parse_move_string(notation)]
+
+
+def _checker_entry(xs, tm, board, color, dice, notation, plies,
+                   match_len, score_a, score_b, cube_val):
+    """Score one checker decision -> {player, cands, loss, fill} + advanced board.
+
+    color: engine 'O' (white/P1) or 'X' (black/P2) — the on-roll player (= X).
+    Returns (entry_or_None, next_board). entry None only on an unparseable move
+    (noise): caller stops the game, keeping the valid prefix.
+    """
+    player = "white" if color == "O" else "black"
+    X, O = xs._xe.physical_to_own(board, color)
+    moves = xs.analyze_moves(X, O, dice, ply=plies)
+    nb = tm._apply_notation(board, color, notation)
+    if not moves:
+        # No legal move engine-side but notation present -> treat as filler.
+        return {"player": player, "cands": [], "loss": 0.0, "fill": True}, (nb or board)
+
+    cands = [{"move": m["move"], "equity": float(m["equity"])} for m in moves]
+    best = moves[0]
+    matched = None
+    psig = board_signature(X, O, _played_own_steps(notation))
+    for m in moves:
+        if board_signature(X, O, move_to_steps(m["move"])) == psig:
+            matched = m
+            break
+    if matched is None:
+        matched = best  # played not found (noisy/illegal in engine) -> loss 0
+
+    if match_len > 0:
+        loss = _emg_loss(xs, best, matched, match_len, score_a, score_b, cube_val)
+    else:
+        loss = best["equity"] - matched["equity"]
+
+    fill = len(cands) < 2  # single legal move = forced (not a real choice)
+    entry = {"player": player, "cands": cands, "loss": float(loss), "fill": fill}
+    return entry, (nb if nb is not None else board)
+
+
+def _cube_entry(xs, board, color, chosen, match_len, score_a, score_b, cube_val, crawford):
+    """Score one cube action -> {player, cube:{chosen, equities{nd,dt,dp}}}.
+
+    equities = the diceless cube derivation from Task 5 (match-exact or money),
+    evaluated from the MOVER's perspective. For a response (take/drop) the mover
+    is the opponent (the doubler); the three equities stay in the doubler frame
+    (prFromReviewLog::cubeLoss flips to responder perspective itself).
+    """
+    is_response = chosen in ("take", "drop")
+    mover_color = ("X" if color == "O" else "O") if is_response else color
+    X, O = xs._xe.physical_to_own(board, mover_color)
+    r = xs.analyze(X, O, cube_val, 0, match_len, score_a, score_b, crawford)
+    if match_len > 0 and not crawford:
+        equities = _match_cube_equities(xs, r, match_len - score_a, match_len - score_b, cube_val)
+    else:
+        equities = _money_cube_equities(float(r["cubeless"]), float(r["win"]))
+    player = "white" if color == "O" else "black"
+    return {"player": player, "cube": {"chosen": chosen, "equities": equities}}
+
+
+def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> dict:
+    """Move-by-move review log — the AUTHORITATIVE PR source.
+
+    {"ok", "matchLength", "names", "log":[entry...]}. Checker entries carry the
+    full candidate list + played-move loss (money or EMG per matchLength/score,
+    SAME formula as Task 4). Cube entries carry chosen + the 3 diceless equities
+    (Task 5). Forced/dance decisions are flagged fill=True (excluded from PR).
+
+    Replay is best-effort: a corrupt move/notation stops that game, preserving
+    the valid prefix (mirrors the production gnubg reviewMatch).
+    """
+    import engine as eng
+    import tavlatv_match as tm
+    xs = _engine()
+
+    out = {"ok": False, "log": []}
+    if not mat_text or not mat_text.strip():
+        out["error"] = "empty-mat"
+        out["matchLength"] = 0
+        out["names"] = ["White", "Black"]
+        return out
+
+    match_len, names, games, game_scores = _parse_mat_games(mat_text)
+    out["matchLength"] = match_len or 0
+    out["names"] = names or ["White", "Black"]
+
+    # Count real decisions up front for progress %.
+    total = 0
+    for g in games:
+        for (_c, kind, data) in g:
+            if kind == "cube" and data in ("double", "take", "drop"):
+                total += 1
+            elif kind == "move" and data.get("notation"):
+                total += 1
+    total = max(1, total)
+    done = 0
+    _write_progress(progress_key, 0, total)
+
+    log = []
+    crawford = False  # ponytail: Crawford not tracked in .mat text; money cube still sane
+    for gi, g in enumerate(games):
+        board = eng.opening()
+        cube_val = 1
+        gs = game_scores[gi] if gi < len(game_scores) else {"white": 0, "black": 0}
+        for (color, kind, data) in g:
+            cc = "O" if color == "white" else "X"
+            # per-decision score: on-roll (this color) = score_a, opponent = score_b
+            sa = gs.get(color, 0)
+            sb = gs.get("black" if color == "white" else "white", 0)
+            if kind == "cube":
+                if data in ("double", "take", "drop"):
+                    log.append(_cube_entry(xs, board, cc, data, match_len, sa, sb, cube_val, crawford))
+                    done += 1
+                    _write_progress(progress_key, done, total)
+                    if data == "take":
+                        cube_val *= 2
+                continue
+            if kind != "move":
+                continue
+            notation = data.get("notation")
+            dice = data.get("dice") or []
+            if not notation:  # dance / no move (dice but no play) -> filler, no analysis
+                log.append({"player": color, "cands": [], "loss": 0.0, "fill": True})
+                continue
+            if len(dice) < 2:
+                continue
+            entry, board = _checker_entry(xs, tm, board, cc, dice, notation, plies,
+                                          match_len, sa, sb, cube_val)
+            if entry is None:
+                break  # corrupt notation -> stop this game, keep prefix
+            log.append(entry)
+            if not entry.get("fill"):
+                done += 1
+                _write_progress(progress_key, done, total)
+
+    out["log"] = log
+    out["decisions"] = len([e for e in log if "cube" not in e and not e.get("fill")])
+    out["ok"] = len(log) > 0
+    if not out["ok"]:
+        out["error"] = "no-moves-extracted"
+    return out
