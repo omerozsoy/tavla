@@ -2868,6 +2868,8 @@ export default function App() {
   const [resultView, setResultView] = useState<null | 'stats' | 'analysis'>(null) // rapor modali
   const matchResultIdRef = useRef<number | null>(null) // reportRating'ten dönen id (gnubg analiz için)
   const [analysisGnubgLog, setAnalysisGnubgLog] = useState<LogEntry[] | null>(null) // maç-sonu gnubg analizi
+  const [analysisEngine, setAnalysisEngine] = useState<'motor' | 'gnubg' | undefined>(undefined) // rozet
+  const [analysisMotorError, setAnalysisMotorError] = useState(false) // motor analizi yok/hata
   const [analysisBusy, setAnalysisBusy] = useState(false)
   // Hamle Analizi artık modal DEĞİL, sol-menülü SAYFA (/mac-analizleri-detay). Kapanınca
   // geldiği bağlama dön: oyun-sonuç ekranından geldiyse oraya (rovans korunur), değilse lobi.
@@ -2877,6 +2879,8 @@ export default function App() {
   useEffect(() => {
     if (!resultView) {
       setAnalysisGnubgLog(null)
+      setAnalysisEngine(undefined)
+      setAnalysisMotorError(false)
       return
     }
     const id = matchResultIdRef.current
@@ -2885,7 +2889,13 @@ export default function App() {
     setAnalysisBusy(true)
     matchGnubgReview(id)
       .then((gr) => {
-        if (alive && gr?.ok && gr.log && gr.log.length > 0) setAnalysisGnubgLog(gr.log)
+        if (!alive) return
+        setAnalysisEngine(gr?.engine)
+        if (gr?.engine === 'motor' && !gr?.ok) {
+          setAnalysisMotorError(true)
+        } else if (gr?.ok && gr.log && gr.log.length > 0) {
+          setAnalysisGnubgLog(gr.log)
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -11349,6 +11359,8 @@ export default function App() {
         white: { pr: prShown('white'), checker: prCheckerShown('white'), cube: prCubeShown('white') },
         black: { pr: prShown('black'), checker: prCheckerShown('black'), cube: prCubeShown('black') },
       }}
+      engine={analysisEngine}
+      motorError={analysisMotorError || undefined}
       onClose={() => (resultView === 'analysis' ? closeAnalysisPage() : setResultView(null))}
     />
   ) : null

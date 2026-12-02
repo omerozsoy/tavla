@@ -106,6 +106,8 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
       matchResult?: { winner: Player; score: { white: number; black: number } }
       luck?: { white: import('../analysis/matchSummary').LuckInfo | null; black: import('../analysis/matchSummary').LuckInfo | null }
       authPr?: { white: import('../analysis/matchSummary').AuthPr | null; black: import('../analysis/matchSummary').AuthPr | null }
+      engine?: 'motor' | 'gnubg' // Hangi motor analizi üretti (rozet için)
+      motorError?: boolean // engine=motor + ok=false → görünür hata (gnubg'ye düşme yok)
     } | null
   >(null)
   const [reportBusy, setReportBusy] = useState(false)
@@ -148,10 +150,12 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
       // HAKEM=gnubg: hamle-hamle analizi GNUBG'den (per-karar loss/best/equity). Ağır (~saniyeler);
       // reportBusy loader gösterir. Servis yok/başarısızsa YEREL log'a düş (analiz yine açılır).
       const gr = await matchGnubgReview(m.id).catch(() => null)
+      const motorFailed = gr?.engine === 'motor' && !gr?.ok
       const log: LogEntry[] = gr?.ok && gr.log && gr.log.length > 0 ? gr.log : clientLog
       // Ne sunucu (gnubg) ne de client log var -> gerçekten analiz edilecek hamle yok. Sessiz
       // çıkmak yerine kullanıcıya bildir (çok kısa/terk edilmiş maçlarda hamle kaydı olmayabilir).
-      if (log.length === 0) {
+      // Motor hata durumunda (motorFailed) raporu AÇIYORUZ (hata mesajı göster, erken dönme).
+      if (log.length === 0 && !motorFailed) {
         notify.info(t('mh.noAnalysis'))
         setNoAnalysis((s) => new Set(s).add(m.id)) // düğmeler yerine kırmızı not göster
         return
@@ -185,7 +189,7 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
       const authSelf = { pr: prNz(m.gnubg_pr), checker: prNz(m.gnubg_checker_pr), cube: m.gnubg_cube_pr ?? null }
       const authOpp = { pr: prNz(m.opponent_gnubg_pr), checker: prNz(m.opponent_gnubg_checker_pr), cube: m.opponent_gnubg_cube_pr ?? null }
       const authPr = hc === 'white' ? { white: authSelf, black: authOpp } : { white: authOpp, black: authSelf }
-      setReport({ id: m.id, log, hc, matchLength, whiteName, blackName, classic: m.classic, matchResult, luck, authPr })
+      setReport({ id: m.id, log, hc, matchLength, whiteName, blackName, classic: m.classic, matchResult, luck, authPr, engine: gr?.engine, motorError: motorFailed || undefined })
       // Hamle Analizi = GERÇEK sayfa (refresh'te açılır): URL maç id'si taşır -> /mac-analizleri-detay/<id>.
       // applyFromPath bu id ile MatchAnalytics'i initialMatchId'le açar -> otomatik bu maçın raporu.
       if (v === 'report') {
@@ -632,6 +636,8 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
             classic={report.classic}
             luck={report.luck}
             authPr={report.authPr}
+            engine={report.engine}
+            motorError={report.motorError}
             onClose={closeReport}
           />
         </div>

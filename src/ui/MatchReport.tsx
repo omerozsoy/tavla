@@ -71,6 +71,10 @@ interface Props {
   // GÖMÜLÜ: üst bir .register-overlay.page (ör. Maç Analizleri) İÇİNDE sayfa içeriği olarak render et.
   // İç-içe .page overlay (position:fixed tuzağı) olmasın -> overlay yerine akan .report-embed sarmalı.
   embedded?: boolean
+  // Motor rozeti: 'motor' + ok=true → "TavlaTVMotor" rozeti; 'motor' + ok=false → hata mesajı.
+  // Yoksa/gnubg → mevcut görünüm (değişiklik yok).
+  engine?: 'motor' | 'gnubg'
+  motorError?: boolean
   onClose: () => void
 }
 
@@ -78,6 +82,13 @@ interface Props {
 // (otoriter gnubg_pr ile aynı), yoksa eski ham loss'a düş. Negatif olmaz. ÇÖP KALKANI: tek karar
 // kaybı >3 EMG = bozuk eval -> 3'e tavanla (backend CHK_LOSS_MAX ile aynı; PR milyonlara şişmesin).
 export const prLoss = (e: LogEntry) => Math.min(3, Math.max(0, e.prAdjustedEquityLoss ?? e.loss ?? 0))
+
+// Saf yardımcı: hangi engine durumunda rozet/hata gösterilecek (test edilebilir).
+// engine=motor+ok=true  → rozet; engine=motor+ok=false → hata; gnubg/undefined → ikisi de yok.
+export function engineBadgeState(engine?: 'motor' | 'gnubg', ok?: boolean): { showBadge: boolean; showError: boolean } {
+  if (engine !== 'motor') return { showBadge: false, showError: false }
+  return { showBadge: ok !== false, showError: ok === false }
+}
 
 // Equity kaybina gore sinif (renk + etiket anahtari)
 function band(loss: number): { cls: string; key: string } {
@@ -112,6 +123,8 @@ export default function MatchReport({
   matchDbId,
   classic,
   embedded,
+  engine,
+  motorError,
   onClose,
 }: Props) {
   const { t } = useT()
@@ -436,6 +449,9 @@ export default function MatchReport({
           <h2>
             {mode === 'stats' ? <Icon name="chart" size={20} /> : <Icon name="search" size={20} />}{' '}
             {mode === 'stats' ? t('rep.statsTitle') : t('rep.analysisTitle')}
+            {engineBadgeState(engine, motorError ? false : true).showBadge && (
+              <span className="rep-engine-badge">TavlaTVMotor</span>
+            )}
           </h2>
           <div className="report-head-actions">
             <Button variant="ghost" size="icon" className="modal-close" onClick={onClose} aria-label={t('common.close')}>
@@ -444,7 +460,9 @@ export default function MatchReport({
           </div>
         </div>
         <div className="report-body">
-          {log.length === 0 ? (
+          {motorError ? (
+            <p className="rep-motor-error">Motor analizi yok — bu maç için TavlaTVMotor analizi henüz hazır değil veya bir hata oluştu.</p>
+          ) : log.length === 0 ? (
             <p className="register-sub">{t('rep.empty')}</p>
           ) : mode === 'stats' ? (
             <div className="report-stats">

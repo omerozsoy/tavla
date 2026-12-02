@@ -1221,6 +1221,7 @@ export interface MyMatch {
   // ORTAK maç kodu (oda): iki oyuncuda da AYNI. Satır id'si (id) kişiye özel -> kullanıcıya bu gösterilir.
   room_code?: string | null
   created_at?: string | null
+  engine?: 'motor' | 'gnubg' // Analizi üreten motor (Task 4). Yoksa/gnubg: mevcut görünüm.
 }
 // Sayfalama + filtre: offset/limit (30'ar yükle), q (rakip adı arama), from (tarih >= ISO)
 export interface MyMatchesQuery {
@@ -3374,6 +3375,8 @@ export async function analyzeMat(mat: string, plies = 2): Promise<MatAnalysis> {
 // ---- Mat Analiz FAZ 2: hamle-hamle inceleme (MatchReport görüntüleyici için LogEntry[]) ----
 export interface MatReview {
   ok: boolean
+  engine?: 'motor' | 'gnubg' // Analizi üreten motor (Task 3/4 ekledi). Yoksa/gnubg: mevcut görünüm.
+  error?: string // ok=false && engine='motor' → 'motor-review-missing' | 'motor-review-corrupt'
   matchLength: number | null
   names: string[] | null
   decisions: number
