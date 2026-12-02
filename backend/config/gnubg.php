@@ -75,6 +75,11 @@ return [
     // Level 11/12 move-filter preset adı (python _MOVEFILTERS: 'normal' | 'large').
     'deep_movefilter' => env('GNUBG_DEEP_MOVEFILTER', 'large'),
 
+    // --- MOTOR AUTHORITATIVE (Faz 4a) -------------------------------------------------------
+    // 'off'   = eski davranış (gnubg gösterilir).
+    // 'admin' = admin maçlarda analiz YALNIZ motordan gelir; motor_review yoksa hata yüzer (gnubg'ye DÜŞMEZ).
+    'motor_authoritative' => env('GNUBG_MOTOR_AUTHORITATIVE', 'off'),
+
     // --- MOTOR SHADOW (Faz 3) ----------------------------------------------------------------
     // Yeni TavlaTV motorunun PR'ını gnubg ile paralel (shadow) hesapla; gösterilen PR DEĞIŞMEZ.
     // motor_shadow=true + motorHeavyBases() boş değil (motor_url VEYA motor_heavy_urls dolu) -> kapı; motor_shadow_admin_only=true ise yalnız admin maçları.

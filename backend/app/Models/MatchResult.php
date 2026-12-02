@@ -369,4 +369,52 @@ class MatchResult extends Model
 
         return $res;
     }
+
+    /**
+     * Bu maç için motor otoriter mi?
+     * config('gnubg.motor_authoritative')==='admin' VE admin oyuncu içeriyorsa true.
+     *
+     * @param int[]|null $adminIds  Önceden hesaplanmış admin user_id listesi (verilirse DB çağrısı YOK).
+     */
+    public function motorAuthoritative(?array $adminIds = null): bool
+    {
+        if (config('gnubg.motor_authoritative') !== 'admin') {
+            return false;
+        }
+
+        if ($adminIds !== null) {
+            $ids = array_filter([$this->user_id, $this->opponent_user_id]);
+            return array_intersect($ids, $adminIds) !== [];
+        }
+
+        return $this->involvesAdmin();
+    }
+
+    /**
+     * Otoriter analiz kaynağı: flag=admin → YALNIZ motor (eksik/bozuk → hata yüzer, gnubg'ye DÜŞMEZ).
+     * flag=off → gnubgReview() (eski davranış). Her iki yol da 'engine' anahtarı taşır.
+     *
+     * @return array<string,mixed>
+     */
+    public function authoritativeReview(int $plies = 2): array
+    {
+        if (! $this->motorAuthoritative()) {
+            return array_merge($this->gnubgReview($plies), ['engine' => 'gnubg']);
+        }
+
+        // Motor-only: gnubg'ye hiç düşme.
+        $raw = $this->motor_review;
+
+        if ($raw === null || $raw === '') {
+            return ['ok' => false, 'error' => 'motor-review-missing', 'engine' => 'motor'];
+        }
+
+        $decoded = json_decode((string) $raw, true);
+
+        if (! is_array($decoded) || empty($decoded['ok'])) {
+            return ['ok' => false, 'error' => 'motor-review-corrupt', 'engine' => 'motor'];
+        }
+
+        return array_merge($decoded, ['engine' => 'motor']);
+    }
 }
