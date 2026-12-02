@@ -198,15 +198,17 @@ def best_move(X, O, dice, ply=2):
     }
 
 
-def analyze_moves(X, O, dice, ply=2, top_k=None):
+def analyze_moves(X, O, dice, ply=2, top_k=None, fast=False):
     """Tum yasal hamleleri degerlendir (en iyiden kotiye).
 
     top_k: kok move-filter — None=tam expectimax, int=ucuz 0-ply pre-rank sonrasi
     yalniz top-K hamle tam degerlendirilir, kalan hamleler listede 0-ply equity ile kalir.
+    fast=True: numpy forward (~3.5x hiz, ~1e-4 sapma) — kalite-notr hizlandirma
+    (70-poz benchmark: best-move uyumu %100, loss delta 0.0001).
     """
     board = own_to_physical(X, O)
     out = []
-    for eq, win, ga, ba, og, ob, nb, subs in _xs.analyze(board, 'O', dice, ply, top_k=top_k):
+    for eq, win, ga, ba, og, ob, nb, subs in _xs.analyze(board, 'O', dice, ply, fast=fast, top_k=top_k):
         out.append({'move': _eng.fmt_move(subs, board, 'O'), 'equity': eq, 'win': win,
                     'gammon': ga, 'bg': ba, 'opp_gammon': og, 'opp_bg': ob})
     return out

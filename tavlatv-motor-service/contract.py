@@ -209,7 +209,9 @@ def analyze_response(pos: dict) -> dict:
     dice = pos["dice"]
     plies = int(pos.get("plies", 2))
 
-    moves = xs.analyze_moves(X, O, dice, ply=plies)  # best->worst
+    # fast=True: numpy forward (~3.5x), kalite-notr (benchmark: best-move uyumu
+    # %100, loss delta 0.0001) — canli hint icin guvenli hizlandirma.
+    moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True)  # best->worst
 
     best_eq = moves[0]["equity"] if moves else 0.0
     hint = []
@@ -415,7 +417,9 @@ def _checker_entry(xs, tm, board, color, dice, notation, plies,
     """
     player = "white" if color == "O" else "black"
     X, O = xs._xe.physical_to_own(board, color)
-    moves = xs.analyze_moves(X, O, dice, ply=plies)
+    # fast=True: kalite-notr hizlandirma (best-move uyumu %100, loss delta 0.0001)
+    # — reviewmatch/analyzematch per-hamle PR hesabi icin guvenli.
+    moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True)
     nb = tm._apply_notation(board, color, notation)
     if not moves:
         # No legal move engine-side but notation present -> treat as filler.
