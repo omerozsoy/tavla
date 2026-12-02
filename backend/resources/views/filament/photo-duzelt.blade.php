@@ -81,6 +81,7 @@
         clearBoard() { this.pos.points = Array(24).fill(0); this.pos.bar = { white: 0, black: 0 }; this.sync() },
         barV(k) { return this.pos.bar?.[k] || 0 },
         bar(k, d) { if (!this.pos.bar) this.pos.bar = { white: 0, black: 0 }; this.pos.bar[k] = Math.max(0, Math.min(15, this.barV(k) + d)); this.sync() },
+        paintBar(k) { this.bar(k, this.brush === 'erase' ? -1 : 1) },
         syncDice() { this.pos.dice = [Number(this.d0), Number(this.d1)].filter(x => x >= 1 && x <= 6); this.sync() },
         setTurn(t) { this.pos.turn = t; this.sync() },
         // YÖN: Ben (fotoğrafçı/Sen) hangi renk? Recognition yanlışsa tüm sen/rakip ATAMASI terstir
@@ -206,6 +207,11 @@
                     x-show="barV('black') > 5" x-text="barV('black')" :fill="mineDark ? '#333' : '#fff'" style="pointer-events:none"/>
                 <text x="{{ $barCx }}" y="{{ $barSenCy(4) + 3.5 }}" font-size="9" text-anchor="middle" font-weight="700"
                     x-show="barV('white') > 5" x-text="barV('white')" :fill="mineDark ? '#fff' : '#333'" style="pointer-events:none"/>
+                {{-- Bara tıkla → kırık pul ekle (Taş Sil fırçasıyla azalt): üst-orta=Rakip, alt-orta=Sen --}}
+                <rect x="{{ $W / 2 - $barW / 2 }}" y="0" width="{{ $barW }}" height="{{ $H / 2 }}"
+                    fill="transparent" style="cursor:pointer" @click="paintBar('black')"/>
+                <rect x="{{ $W / 2 - $barW / 2 }}" y="{{ $H / 2 }}" width="{{ $barW }}" height="{{ $H / 2 }}"
+                    fill="transparent" style="cursor:pointer" @click="paintBar('white')"/>
             </svg>
 
             {{-- Bar / Sıra / Zar / Küp --}}
