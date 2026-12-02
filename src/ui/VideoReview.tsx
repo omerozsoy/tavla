@@ -95,11 +95,15 @@ type Props = {
   names: string[] | null
   matchLength: number | null
   onClose: () => void
+  // LOKAL mod (LocalVideoReview, ?local=vr): backend yerine label_server (8750). Verildiklerinde
+  // web akisini (videoMediaUrl/videoCorrect) ATLAR. Yoksa davranis birebir eski web akisidir.
+  mediaUrlOverride?: string
+  onSaveTurns?: (turns: VideoTurn[]) => Promise<void>
 }
 
 // TrackGammon 1:1 3-panelli düzelt editörü. Sol = düzenlenebilir hamle listesi (turns kaynak,
 // log risk-annotasyon). Orta = senkron video (Task 6). Sağ = tahta (Task 5).
-export default function VideoReview({ jobId, turns: initial, log: initialLog, names, matchLength, onClose }: Props) {
+export default function VideoReview({ jobId, turns: initial, log: initialLog, names, matchLength, onClose, mediaUrlOverride, onSaveTurns }: Props) {
   const [turns, setTurns] = useState<VideoTurn[]>(initial)
   const [log, setLog] = useState<LogEntry[]>(initialLog)
   const [sel, setSel] = useState(0)
@@ -120,8 +124,13 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
     if (busy) return
     setBusy(true); setErr(null)
     try {
-      const r = await videoCorrect(jobId, turns)
-      setLog(r.analysis?.log ?? [])
+      if (onSaveTurns) {
+        // LOKAL mod: gnubg yok -> yalniz turlari kaydet (.mat yaz). Log tazeleme yok.
+        await onSaveTurns(turns)
+      } else {
+        const r = await videoCorrect(jobId, turns)
+        setLog(r.analysis?.log ?? [])
+      }
       setSel((s) => clampSel(s, turns.length))
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Yeniden analiz başarısız (gnubg geçici olabilir)')
@@ -135,10 +144,11 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
 
   // İmzalı video URL'i bir kez al (Bearer yok -> <video src>). Budanmış/yok -> hata mesajı.
   useEffect(() => {
+    if (mediaUrlOverride) { setMediaUrl(mediaUrlOverride); return } // LOKAL mod: dogrudan 8750/video
     let alive = true
     videoMediaUrl(jobId).then((r) => alive && setMediaUrl(r.url)).catch(() => alive && setMediaErr(true))
     return () => { alive = false }
-  }, [jobId])
+  }, [jobId, mediaUrlOverride])
 
   // Seçili hamle değişince videoyu o ana sapla (t null -> seek yok).
   useEffect(() => {
