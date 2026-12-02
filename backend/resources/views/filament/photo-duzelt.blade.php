@@ -60,6 +60,7 @@
         mineDark: @js($this->photographerDark),
         brush: 'me',
         zoom: false,
+        rot: 0,
         d0: ((@js($this->pos['dice'] ?? []))[0] || 0),
         d1: ((@js($this->pos['dice'] ?? []))[1] || 0),
         mag(i) { return Math.abs(this.pos.points?.[i] || 0) },
@@ -150,10 +151,11 @@
     <div class="fd-grid">
         <div style="display:flex;flex-direction:column;gap:10px">
             <div style="position:relative;cursor:zoom-in" @click="zoom=true" title="Büyütmek için tıkla">
-                <img src="{{ $photoUrl }}" alt="" class="fd-photo"/>
+                <img src="{{ $photoUrl }}" alt="" class="fd-photo" :style="{transform: 'rotate('+rot+'deg)'}"/>
                 <span style="position:absolute;right:8px;bottom:8px;background:rgba(15,23,42,.78);color:#fff;font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;display:inline-flex;align-items:center;gap:5px;pointer-events:none">🔍 Büyüt (zar)</span>
             </div>
             <div class="fd-row" style="gap:7px">
+                <button type="button" class="fd-chip" @click="rot=(rot+90)%360">↻ Çevir (90°)</button>
                 <span class="fd-read">Zar okudu: <b>{{ count($readDice) ? implode('-', $readDice) : '—' }}</b></span>
                 <span class="fd-read">Küp okudu: <b>{{ $readCubeLabel }}</b></span>
             </div>
@@ -282,7 +284,7 @@
         <div x-show="zoom" x-cloak @click="zoom=false" @keydown.escape.window="zoom=false"
             style="position:fixed;inset:0;z-index:9999;background:rgba(2,6,23,.92);display:flex;align-items:center;justify-content:center;padding:24px;cursor:zoom-out"
             x-transition.opacity>
-            <img src="{{ $photoUrl }}" alt="" style="max-width:96vw;max-height:92vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.6)"/>
+            <img src="{{ $photoUrl }}" alt="" :style="{transform: 'rotate('+rot+'deg)'}" style="max-width:96vw;max-height:92vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.6)"/>
             <button type="button" @click.stop="zoom=false" aria-label="Kapat"
                 style="position:fixed;top:18px;right:22px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;cursor:pointer;line-height:1">✕</button>
         </div>
