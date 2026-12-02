@@ -1510,13 +1510,25 @@ def _reviewmatch(mat_text, plies=2, progress_key=None):
         done = 0
         _write_progress(progress_key, 0, total)
         log = []
+        # Crawford oyunu: lider match_len-1'e ulasinca bir sonraki oyun (oyun-basi skorda
+        # bir oyuncu match_len-1). O oyunda kup OLU -> kimse katlayamaz -> sentetik
+        # 'kacirilan double' UYDURMA. Skorlar monoton -> ilk boyle oyun TEK Crawford oyunudur
+        # (sonraki 4-x oyunlari post-Crawford, kup CANLI).
+        crawford_gi = None
+        if match_len and match_len > 0:
+            for _ci, _cs in enumerate(game_scores):
+                if _cs and max(_cs.get('white', 0), _cs.get('black', 0)) == match_len - 1:
+                    crawford_gi = _ci
+                    break
         for gi, g in enumerate(games):
             pos = _initial_pos()
             cube_val = 1          # bu oyunun o anki küp değeri (kabul edilen her double -> ×2)
             cube_owner = None     # küp sahibi ('white'/'black'/None=merkez)
             # GERCEK oyun-basi maç skoru: HEM küp HEM checker analizine geçir. 0-0 varsaymak oyun 2+'da
             # PR'i bozar (küp "too-good"/take-noktasi VE match-play checker equity skora bağlıdır).
+            first_move = True  # oyunun ilk hamlesi: double atilamaz (missed sayilmaz)
             gscore = game_scores[gi] if gi < len(game_scores) else None
+            is_crawford = (gi == crawford_gi)
             for (color, kind, data) in g:
                 if kind == "cube":
                     # Küp kararı: o anki tahta + GERÇEK küp analizi (No double / Double,pass /
@@ -1577,6 +1589,23 @@ def _reviewmatch(mat_text, plies=2, progress_key=None):
                                      cube_val=cube_val, cube_owner=cube_owner)
                 if isinstance(e.get("pos"), dict):  # tahtada doğru küp görünsün (double sonrası)
                     e["pos"]["cube"] = {"value": cube_val, "owner": cube_owner}
+                # KACIRILAN DOUBLE (HIZ-GECITLI): sadece mover ONDE iken (best-move sonrasi
+                # win>=0.5) kup kararini degerlendir -> gereksiz kup-eval atla, review hizi korunur.
+                if not first_move and not is_crawford and (cube_owner is None or cube_owner == color):
+                    try:
+                        _pr = e.get("probs")
+                        _win = (_pr[0] + _pr[1] + _pr[2]) if (_pr and len(_pr) >= 3) else 1.0
+                        if _win >= 0.5:
+                            _md = _review_cube(pos["points"], pos["bar"], pos["off"], color,
+                                               "no-double", cube_val, cube_owner, match_len, plies,
+                                               score=gscore)
+                            _mc = _md.get("cube") or {}
+                            if _mc.get("recommended") == "double" and (_mc.get("loss") or 0.0) >= 0.001:
+                                _md["seq"] = len(log)
+                                _md["game"] = gi
+                                log.append(_md)
+                    except Exception:
+                        pass
                 e["seq"] = len(log)
                 e["game"] = gi
                 log.append(e)
@@ -1585,6 +1614,7 @@ def _reviewmatch(mat_text, plies=2, progress_key=None):
                 pos["points"] = pts
                 pos["bar"] = bar
                 pos["off"] = off
+                first_move = False
         out["log"] = log
         # decisions = yalnız GERÇEK analiz edilen taş-hamleleri (küp/no-move artık pos taşıyor;
         # sayıma girmesinler -> "no-moves-extracted" ok kontrolü ve özet bozulmasın).
