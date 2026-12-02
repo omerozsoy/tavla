@@ -134,8 +134,15 @@ export default function MatchResult({
   coinAmount,
   winnerCoin,
   loserCoin,
+  ratingBefore,
+  ratingAfter,
   ratingIsWinner,
   ratingBonus = null,
+  oppRatingDelta,
+  winnerRatingFinal = null,
+  winnerRatingDelta = null,
+  loserRatingFinal = null,
+  loserRatingDelta = null,
   ratingReason,
   friendlyLimit,
   onNewMatch,
@@ -246,6 +253,25 @@ export default function MatchResult({
   // Dusuk PR daha iyi -> tac dusuk olanda
   const wBetter = winnerPr != null && loserPr != null && winnerPr <= loserPr
   const lBetter = winnerPr != null && loserPr != null && loserPr < winnerPr
+
+  // Rating PUAN DEĞİŞİMİ (yalnız delta; rütbe etiketi kaldırıldı — kullanıcı isteği). OTORİTER çift
+  // (PR bitince, ×2 bonus DAHİL) öncelikli; yoksa kendi tarafın before/after(+bonus), rakip tarafı
+  // Elo sıfır-toplamlı oppRatingDelta. spectator'da rating değişmez -> satır gizli.
+  const ratingBonusVal = ratingBonus && ratingBonus > 0 ? ratingBonus : 0
+  const ratingDelta = (winnerSide: boolean): number | null => {
+    if (spectator) return null
+    const af = winnerSide ? winnerRatingFinal : loserRatingFinal
+    if (af != null) return winnerSide ? winnerRatingDelta : loserRatingDelta
+    if (winnerSide === ratingIsWinner) {
+      if (ratingBefore != null && ratingAfter != null) return Math.round(ratingAfter + ratingBonusVal - ratingBefore)
+      return null
+    }
+    return oppRatingDelta ?? null
+  }
+  const wDelta = ratingDelta(true)
+  const lDelta = ratingDelta(false)
+  const fmtDelta = (d: number | null) => (d == null ? '—' : d > 0 ? `+${d}` : String(d))
+  const deltaCls = (d: number | null) => (d == null || d === 0 ? '' : d > 0 ? 'mr-pos' : 'mr-neg')
 
   // Tavlai Luck V1: gnubg NATIVE MWC-luck (%) — İKİSİ de hazırsa gösterilir (BAĞIMSIZ per-oyuncu,
   // sıfır-toplam DEĞİL; her oyuncu kendi zarlarından). HAZIR DEĞİLSE ASLA ham/istemci luck'ına
@@ -388,6 +414,15 @@ export default function MatchResult({
                 </div>
               )}
             </>
+          )}
+          {/* Rating PUAN DEĞİŞİMİ (yalnız delta, ör. +12 / −6). En az bir taraf delta verirse gösterilir;
+              spectator / puansız (ratingReason) maçta null -> satır çıkmaz. */}
+          {(wDelta != null || lDelta != null) && (
+            <div className="mr-row">
+              <span className={`mr-a ${deltaCls(wDelta)}`}>{fmtDelta(wDelta)}</span>
+              <span className="mr-label">{t('mr.rating')}</span>
+              <span className={`mr-b ${deltaCls(lDelta)}`}>{fmtDelta(lDelta)}</span>
+            </div>
           )}
           {/* PUANSIZ MAÇ notu: kullanıcı kılıç/casual maçta rating değişmeyince "bozuk mu?" diyordu ->
               tam genişlik açıklayıcı satır. Puanlı maçta ratingReason null -> gösterilmez. */}
