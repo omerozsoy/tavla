@@ -605,7 +605,7 @@ class GnuBgClient
      * Mat Analiz FAZ 2: yüklenen .mat maçını HAMLE-HAMLE analiz eder (görüntüleyici için).
      * Doner: ['ok'=>bool, 'matchLength'=>?int, 'names'=>[..], 'log'=>[LogEntry-uyumlu...]] veya hata.
      */
-    public function reviewMatch(string $mat, int $plies = 2, ?string $progressKey = null, ?string $affinity = null, int $timeout = 600, ?string $baseOverride = null): ?array
+    public function reviewMatch(string $mat, int $plies = 2, ?string $progressKey = null, ?string $affinity = null, int $timeout = 600, string|array|null $baseOverride = null): ?array
     {
         $payload = ['mat' => $mat, 'plies' => $plies];
         if ($progressKey !== null && $progressKey !== '') {
@@ -617,7 +617,8 @@ class GnuBgClient
         // worker --timeout=300 olduğundan DAHA KISA geçer -> yavaş gnubg'de worker SIGALRM ile ölmek
         // yerine curl-28 ile sessizce vazgeçer (MaxAttemptsExceededException + 🔴 500 alarmı ÜRETMEZ).
         // $baseOverride: motor yönlendirme — doluysa YALNIZCA o URL denenir, gnubg heavy havuzuna DÜŞMEZ.
-        $override = $baseOverride !== null ? [$baseOverride] : null;
+        // Dizi ise havuz (failover), string ise tek-URL (uyumlu [string] sarması), null = gnubg heavy.
+        $override = is_array($baseOverride) ? array_values(array_filter($baseOverride)) : ($baseOverride !== null && $baseOverride !== '' ? [$baseOverride] : null);
 
         return $this->tryHeavy('/reviewmatch', $payload, $timeout, $affinity, $override)
             ?? ['ok' => false, 'error' => 'heavy-unavailable'];

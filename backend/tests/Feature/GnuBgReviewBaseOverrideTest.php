@@ -54,4 +54,16 @@ class GnuBgReviewBaseOverrideTest extends TestCase
         Http::assertNotSent(fn (Request $r) => str_starts_with($r->url(), $this->motorUrl));
         $this->assertTrue($result['ok'] ?? false);
     }
+
+    public function test_review_match_array_override_fails_over(): void
+    {
+        Http::fake([
+            '127.0.0.1:8216/*' => Http::response(null, 500),           // down
+            '127.0.0.1:8217/*' => Http::response(['ok' => true, 'log' => []], 200),
+        ]);
+        $res = app(GnuBgClient::class)->reviewMatch('mat', 2, null, null, 600,
+            ['http://127.0.0.1:8216', 'http://127.0.0.1:8217']);
+        $this->assertTrue($res['ok']);
+        Http::assertSent(fn ($r) => str_contains($r->url(), '8217'));
+    }
 }
