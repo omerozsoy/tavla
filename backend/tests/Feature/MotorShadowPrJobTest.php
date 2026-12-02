@@ -6,6 +6,7 @@ use App\Jobs\MotorShadowPrJob;
 use App\Models\MatchResult;
 use App\Models\User;
 use App\Services\Analysis\AnalysisOrchestrator;
+use App\Services\GnuBg\GnuBgClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -152,5 +153,62 @@ class MotorShadowPrJobTest extends TestCase
         $this->assertEqualsWithDelta($whiteSelfPr, (float) $b->motor_opponent_pr, 1e-6, 'black.motor_opponent_pr = white EMG-PR');
         $this->assertNotNull($w->motor_pr_at);
         $this->assertNotNull($b->motor_pr_at);
+    }
+
+    /** Test 5: job reviewMatch'i HAVUZ dizisiyle cagirir; motor_url-only Faz-3 -> [motor_url] */
+    public function test_job_calls_reviewmatch_with_pool(): void
+    {
+        $mr = $this->row('MPOOL1', 'white');
+
+        $pool = ['http://127.0.0.1:8216', 'http://127.0.0.1:8217'];
+        $log = $this->knownLog('white');
+
+        $gnubg = $this->mock(GnuBgClient::class);
+        $gnubg->shouldReceive('motorHeavyBases')
+            ->andReturn($pool);
+        $gnubg->shouldReceive('reviewMatch')
+            ->withArgs(fn ($mat, $plies, $pk, $aff, $to, $base) =>
+                is_array($base) && in_array('http://127.0.0.1:8216', $base, true)
+            )
+            ->andReturn(['ok' => true, 'log' => $log]);
+
+        (new MotorShadowPrJob($mr->id))->handle($gnubg);
+
+        $mr->refresh();
+        $this->assertNotNull($mr->motor_pr, 'havuz ile reviewMatch cagrildiktan sonra motor_pr yazilmali');
+    }
+
+    /** Test 6: motor_url-only (Faz-3 uyum) -> motorHeavyBases [motor_url] doner, job no-op YAPMAZ. */
+    public function test_job_faz3_motor_url_only_still_works(): void
+    {
+        config(['gnubg.motor_url' => 'http://motor-faz3.test', 'gnubg.motor_heavy_urls' => '']);
+
+        $mr = $this->row('MFAZ3', 'white');
+        $log = $this->knownLog('white');
+
+        Http::fake([
+            'http://motor-faz3.test/reviewmatch' => Http::response(['ok' => true, 'log' => $log], 200),
+        ]);
+
+        (new MotorShadowPrJob($mr->id))->handle();
+
+        $mr->refresh();
+        $this->assertNotNull($mr->motor_pr, 'Faz-3 motor_url-only: motor_pr yazilmali');
+    }
+
+    /** Test 7: motorHeavyBases bos -> early return, motor_pr null kalir. */
+    public function test_job_noop_when_motor_heavy_bases_empty(): void
+    {
+        config(['gnubg.motor_url' => '', 'gnubg.motor_heavy_urls' => '']);
+
+        $mr = $this->row('MNOBASES', 'white');
+
+        Http::fake();
+
+        (new MotorShadowPrJob($mr->id))->handle();
+
+        $mr->refresh();
+        $this->assertNull($mr->motor_pr, 'motorHeavyBases bos -> motor_pr null kalir');
+        Http::assertNothingSent();
     }
 }

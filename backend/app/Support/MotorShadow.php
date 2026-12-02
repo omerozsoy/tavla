@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Jobs\MotorShadowPrJob;
 use App\Models\MatchResult;
+use App\Services\GnuBg\GnuBgClient;
 
 /**
  * Motor-shadow dispatch gate.
@@ -15,7 +16,7 @@ class MotorShadow
 {
     public static function dispatchIfEnabled(int $matchResultId): void
     {
-        if (! config('gnubg.motor_shadow') || config('gnubg.motor_url') === '') {
+        if (! config('gnubg.motor_shadow') || app(GnuBgClient::class)->motorHeavyBases() === []) {
             return;
         }
 

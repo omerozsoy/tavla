@@ -49,9 +49,10 @@ class MotorShadowPrJob implements ShouldQueue
 
     public function handle(?GnuBgClient $gnubg = null): void
     {
-        $motorUrl = config('gnubg.motor_url');
-        if (empty($motorUrl)) {
-            return; // motor shadow kapalı
+        $gnubg = $gnubg ?? app(GnuBgClient::class);
+        $bases = $gnubg->motorHeavyBases();
+        if (empty($bases)) {
+            return; // motor yapılandırılmamış
         }
 
         $mr = MatchResult::find($this->matchResultId);
@@ -71,7 +72,7 @@ class MotorShadowPrJob implements ShouldQueue
             return;
         }
 
-        $res = ($gnubg ?? app(GnuBgClient::class))->reviewMatch($mat, 2, null, null, 600, $motorUrl);
+        $res = $gnubg->reviewMatch($mat, 2, null, null, 600, $bases);
 
         // Motor down / başarısız -> DOKUNMA (mevcut gnubg_pr korunur)
         if (! is_array($res) || empty($res['ok']) || empty($res['log'])) {

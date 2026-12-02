@@ -108,4 +108,41 @@ class MotorShadowDispatchTest extends TestCase
 
         Queue::assertPushed(MotorShadowPrJob::class, fn ($job) => $job->matchResultId === $mr->id);
     }
+
+    /** Faz-4 gecis: motor_url bos ama motor_heavy_urls dolu -> yine dispatch. */
+    public function test_dispatches_with_heavy_pool_only(): void
+    {
+        Queue::fake();
+        config([
+            'gnubg.motor_shadow' => true,
+            'gnubg.motor_shadow_admin_only' => false,
+            'gnubg.motor_url' => '',
+            'gnubg.motor_heavy_urls' => 'http://127.0.0.1:8216',
+        ]);
+
+        $mr = $this->makeMatchResult(false);
+
+        MotorShadow::dispatchIfEnabled($mr->id);
+
+        Queue::assertPushed(MotorShadowPrJob::class, fn ($job) => $job->matchResultId === $mr->id);
+    }
+
+    /** motor_url ve motor_heavy_urls tamamen bos -> dispatch YOK. */
+    public function test_no_dispatch_when_all_motor_empty(): void
+    {
+        Queue::fake();
+        config([
+            'gnubg.motor_shadow' => true,
+            'gnubg.motor_shadow_admin_only' => false,
+            'gnubg.motor_url' => '',
+            'gnubg.motor_heavy_urls' => '',
+            'gnubg.motor_analysis_urls' => '',
+        ]);
+
+        $mr = $this->makeMatchResult(false);
+
+        MotorShadow::dispatchIfEnabled($mr->id);
+
+        Queue::assertNotPushed(MotorShadowPrJob::class);
+    }
 }
