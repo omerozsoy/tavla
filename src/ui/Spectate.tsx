@@ -98,6 +98,8 @@ export default function Spectate({
   // PR poll tavana (~3dk) ulaşıp authPr hâlâ YOKSA: sonuç kartı sonsuza dek %90 "hesaplanıyor"
   // spinner'ında donmasın (izleyici şikayeti) -> timeout bayrağı ile "—"a düş.
   const [prTimedOut, setPrTimedOut] = useState(false)
+  // Motor terminal hata: motor_review yok/bozuk → poll durur, hata gösterilir (sessizce gnubg'ye DÜŞME).
+  const [motorSummaryError, setMotorSummaryError] = useState<string | null>(null)
   // İzleyici tahta yönü: varsayılan beyaz altta (flip=false). Buton ile üst/alt değiştirilir
   // (tamamen görsel/yerel; oynayanları etkilemez). sideOf, bir rengin o anki ekran tarafını verir.
   const [flip, setFlip] = useState(false)
@@ -424,6 +426,7 @@ export default function Spectate({
   useEffect(() => {
     if (!matchDone) return
     setPrTimedOut(false)
+    setMotorSummaryError(null)
     // İKİ tarafın PR'ı da gelene kadar poll SÜRER (eskiden VEYA idi: kazananın PR'ı önce gelince
     // poll durup kaybeden "—" kalıyordu). 60-deneme tavanı yine korur.
     const hasPr = (s: RoomSummary) =>
@@ -450,7 +453,13 @@ export default function Spectate({
       }
       roomSummary(code)
         .then((s) => {
-          if (!alive || !s.ready) return
+          if (!alive) return
+          // FIX 4: motor terminal → poll durdur, hata göster (ready=true ama motorError set).
+          if (s.engine === 'motor' && s.motorError) {
+            setMotorSummaryError(s.motorError)
+            return stop()
+          }
+          if (!s.ready) return
           setSummary(s)
           if (hasPr(s) && hasLuck(s)) stop()
         })
@@ -740,48 +749,59 @@ export default function Spectate({
         const ratingOf = (c: Player) => (c === 'white' ? eff?.p1_rating : eff?.p2_rating) ?? null
         const prOf = (c: Player) => summary?.authPr?.[c]?.pr ?? null
         const bandOf = (c: Player) => (prOf(c) != null ? t(divisionOfPR(prOf(c)!).key) : '')
+        // FIX 4: motor terminal hata → "hazırlanıyor" spinner'ı değil, görünür hata (poll zaten durdu).
+        const motorErr = motorSummaryError
         return (
-          <MatchResult
-            spectator
-            winnerName={nameOf(winnerColor)}
-            loserName={nameOf(loserColor)}
-            winnerAvatar={avatarOf(winnerColor)}
-            loserAvatar={avatarOf(loserColor)}
-            winnerColor={winnerColor}
-            loserColor={loserColor}
-            winnerScore={score[winnerColor]}
-            loserScore={score[loserColor]}
-            winnerPr={prOf(winnerColor)}
-            loserPr={prOf(loserColor)}
-            analyzing={!prTimedOut && prOf(winnerColor) == null}
-            oppAnalyzing={!prTimedOut && prOf(loserColor) == null}
-            progressPct={summary?.progress ?? null}
-            winnerCheckerPr={summary?.authPr?.[winnerColor]?.checker ?? null}
-            winnerCubePr={summary?.authPr?.[winnerColor]?.cube ?? null}
-            loserCheckerPr={summary?.authPr?.[loserColor]?.checker ?? null}
-            loserCubePr={summary?.authPr?.[loserColor]?.cube ?? null}
-            winnerBand={bandOf(winnerColor)}
-            loserBand={bandOf(loserColor)}
-            winnerLuckPct={summary?.luck?.[winnerColor]?.mwc ?? null}
-            loserLuckPct={summary?.luck?.[loserColor]?.mwc ?? null}
-            luckPending={
-              !prTimedOut &&
-              (summary?.luck?.[winnerColor]?.mwc == null || summary?.luck?.[loserColor]?.mwc == null)
-            }
-            winnerRating={ratingOf(winnerColor)}
-            loserRating={ratingOf(loserColor)}
-            coinAmount={null}
-            ratingBefore={null}
-            ratingAfter={null}
-            ratingIsWinner
-            oppRating={null}
-            onNewMatch={onClose}
-            onRematch={onClose}
-            onHome={onClose}
-            onAnalysis={openSummary}
-            hasReport={false}
-            matchCode={code}
-          />
+          <>
+            <MatchResult
+              spectator
+              winnerName={nameOf(winnerColor)}
+              loserName={nameOf(loserColor)}
+              winnerAvatar={avatarOf(winnerColor)}
+              loserAvatar={avatarOf(loserColor)}
+              winnerColor={winnerColor}
+              loserColor={loserColor}
+              winnerScore={score[winnerColor]}
+              loserScore={score[loserColor]}
+              winnerPr={prOf(winnerColor)}
+              loserPr={prOf(loserColor)}
+              analyzing={!motorErr && !prTimedOut && prOf(winnerColor) == null}
+              oppAnalyzing={!motorErr && !prTimedOut && prOf(loserColor) == null}
+              progressPct={motorErr ? null : (summary?.progress ?? null)}
+              winnerCheckerPr={summary?.authPr?.[winnerColor]?.checker ?? null}
+              winnerCubePr={summary?.authPr?.[winnerColor]?.cube ?? null}
+              loserCheckerPr={summary?.authPr?.[loserColor]?.checker ?? null}
+              loserCubePr={summary?.authPr?.[loserColor]?.cube ?? null}
+              winnerBand={bandOf(winnerColor)}
+              loserBand={bandOf(loserColor)}
+              winnerLuckPct={summary?.luck?.[winnerColor]?.mwc ?? null}
+              loserLuckPct={summary?.luck?.[loserColor]?.mwc ?? null}
+              luckPending={
+                !motorErr &&
+                !prTimedOut &&
+                (summary?.luck?.[winnerColor]?.mwc == null || summary?.luck?.[loserColor]?.mwc == null)
+              }
+              winnerRating={ratingOf(winnerColor)}
+              loserRating={ratingOf(loserColor)}
+              coinAmount={null}
+              ratingBefore={null}
+              ratingAfter={null}
+              ratingIsWinner
+              oppRating={null}
+              onNewMatch={onClose}
+              onRematch={onClose}
+              onHome={onClose}
+              onAnalysis={openSummary}
+              hasReport={false}
+              matchCode={code}
+            />
+            {/* FIX 4: motor-review eksik/bozuk → görünür hata, "hazırlanıyor" değil. */}
+            {motorErr && (
+              <div className="spectate-motor-error" role="alert">
+                Motor analizi yok / hata
+              </div>
+            )}
+          </>
         )
       })()}
       {matchDone && !winnerColor && (

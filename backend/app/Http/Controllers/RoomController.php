@@ -1394,32 +1394,53 @@ class RoomController extends Controller
     }
 
     // IZLEYICI MAÇ ÖZETI: biten bir odanın "Maç Özeti" verisi (oyuncuların gördüğü AYNI tablo).
-    // Herkese açık (showRoom/watch gibi) -> izleyici de görebilir. Ağır gnubg review satırda
-    // önbelleklenir (MatchResult::gnubgReview). authPr + luck iki oyuncunun match_results
-    // satırlarından renge (hc) göre eşlenir. Hazır değilse {ready:false} (henüz analiz yok / servis yok).
+    // Herkese açık (showRoom/watch gibi) -> izleyici de görebilir. Ağır review satırda
+    // önbelleklenir. authPr + luck iki oyuncunun match_results satırlarından renge (hc) göre
+    // eşlenir. Hazır değilse {ready:false} (gnubg geçici); motor eksik/bozuksa TERMINAL
+    // {ready:true, engine:'motor', motorError:'...'} döner (poll durur, hata görünür).
     public function roomSummary(Request $request, string $code)
     {
         $rows = MatchResult::where('room_code', $code)->latest('id')->get();
         if ($rows->isEmpty()) {
             return response()->json(['ready' => false]);
         }
-        // Review TEK KEZ hesaplanır, DB'de (gnubg_review) önbelleklenir -> herkes (oyuncu+izleyici)
-        // AYNI sonucu alır; kişi başına hesaplama YOK. Bir oyuncu zaten açtıysa onun önbellekli
-        // satırını kullan (izleyici sıfırdan hesaplatmasın); yoksa ilk satırda bir kez hesapla.
-        $src = $rows->first(fn ($r) => ! empty($r->gnubg_review)) ?? $rows->first();
-        // NAZİK "HENÜZ HAZIR DEĞİL" (503 KALKANI): review ÖNBELLEKTE yoksa gnubgReview onu CANLI
-        // hesaplar; uzun maçta (180 hamle ~771KB) gnubg yavaş/geçici erişilemezse TransientAnalysis
-        // fırlatıp HTTP 503'e dönüşüyordu -> izleyici "PR hesaplanıyor"da takılı + console'da sert
-        // hata. Artık istisnayı YUT -> ready:false dön; izleyici poll'u (3sn) nazikçe tekrar dener,
-        // review cache'lenince (job/warmup) 200+ready gelir. (Önbellekli maçlarda zaten anında döner.)
+
+        // FIX 1: motor otoriter mi? Tek nokta — $src seçimi + authPr yolu AYNI gate'i kullanır.
+        // $rows->first() motorAuthoritative() çağırabilmek için yeterli (tüm satırlar aynı maça ait).
+        $motorAuth = $rows->first()->motorAuthoritative();
+
+        // FIX 1: $src — otoriter kaynaktaki dolu satırı tercih et; yoksa ilk satır.
+        // Review TEK KEZ hesaplanır, DB'de önbelleklenir -> herkes (oyuncu+izleyici) AYNI sonucu alır.
+        if ($motorAuth) {
+            $src = $rows->first(fn ($r) => ! empty($r->motor_review)) ?? $rows->first();
+        } else {
+            $src = $rows->first(fn ($r) => ! empty($r->gnubg_review)) ?? $rows->first();
+        }
+
+        // NAZİK "HENÜZ HAZIR DEĞİL" (503 KALKANI): gnubg yolu için — geçici erişilemezlikte
+        // ready:false dön; izleyici poll'u (3sn) nazikçe tekrar dener. Motor yolunda bu catch
+        // gene de korur ama motor exception fırlatmaz (null/corrupt yolu).
         try {
             $review = $src->authoritativeReview(2);
         } catch (\Throwable $e) {
             return response()->json(['ready' => false]);
         }
+
+        // FIX 2: motor eksik/bozuk → TERMINAL yanıt (ready:true, poll durur, hata GÖRÜNÜR).
+        // gnubg geçici hata → ready:false (poll devam eder — eski davranış korunur).
         if (empty($review['ok'])) {
+            if (($review['engine'] ?? '') === 'motor') {
+                // Motor-only test duruşu: sessizce gnubg'ye DÜŞME, hata görünsün.
+                return response()->json([
+                    'ready'      => true,
+                    'engine'     => 'motor',
+                    'motorError' => $review['error'] ?? 'motor-review-missing',
+                ]);
+            }
             return response()->json(['ready' => false, 'error' => $review['error'] ?? null]);
         }
+
+        // FIX 3: authPr — motor otoriter ise motor_* alanları oku, değilse gnubg_*.
         // authPr + luck: her oyuncunun KENDI satırından, rengine (hc) göre white/black'e yerleştir.
         $authPr = ['white' => null, 'black' => null];
         $luck = ['white' => null, 'black' => null];
@@ -1428,25 +1449,33 @@ class RoomController extends Controller
             if (! in_array($hc, ['white', 'black'], true)) {
                 continue;
             }
-            $authPr[$hc] = [
-                'pr' => $r->gnubg_pr,
-                'checker' => $r->gnubg_checker_pr,
-                'cube' => $r->gnubg_cube_pr,
-            ];
+            if ($motorAuth) {
+                $authPr[$hc] = [
+                    'pr'      => $r->motor_pr,
+                    'checker' => $r->motor_checker_pr,
+                    'cube'    => $r->motor_cube_pr,
+                ];
+            } else {
+                $authPr[$hc] = [
+                    'pr'      => $r->gnubg_pr,
+                    'checker' => $r->gnubg_checker_pr,
+                    'cube'    => $r->gnubg_cube_pr,
+                ];
+            }
             $luck[$hc] = [
-                'mwc' => $r->luck_mwc,
-                'cost' => $r->luck_emg,
+                'mwc'    => $r->luck_mwc,
+                'cost'   => $r->luck_emg,
                 'jokers' => $r->luck_jokers,
             ];
         }
 
-        // İLERLEME ÇUBUĞU (izleyici): PR'ı HENÜZ gelmemiş (gnubg_pr null) her satır için
-        // AnalyzeMatchPrJob'un yazdığı gerçek per-pozisyon done/total'ı Cache'ten oku; iki taraf da
-        // hesaplanıyorsa en yavaşı (min pct) göster. Gerçek veri yoksa null -> istemci zaman-tahminine
-        // düşer (oyuncunun kendi /me/match-pr ekranıyla aynı mantık).
+        // İLERLEME ÇUBUĞU (izleyici): PR'ı HENÜZ gelmemiş her satır için gerçek per-pozisyon
+        // done/total'ı Cache'ten oku; iki taraf da hesaplanıyorsa en yavaşı (min pct) göster.
+        // Motor modunda motor_pr null = analiz bitmemiş; gnubg modunda gnubg_pr null.
         $progressPct = null;
         foreach ($rows as $r) {
-            if ($r->gnubg_pr !== null) {
+            $prReady = $motorAuth ? ($r->motor_pr !== null) : ($r->gnubg_pr !== null);
+            if ($prReady) {
                 continue; // bu taraf hazır
             }
             $prog = Cache::get('pr:progress:'.$r->id);
@@ -1459,14 +1488,14 @@ class RoomController extends Controller
         }
 
         return response()->json([
-            'ready' => true,
-            'log' => $review['log'] ?? [],
-            'names' => $review['names'] ?? null,
+            'ready'       => true,
+            'log'         => $review['log'] ?? [],
+            'names'       => $review['names'] ?? null,
             'matchLength' => $review['matchLength'] ?? null,
-            'luck' => $luck,
-            'authPr' => $authPr,
-            'progress' => $progressPct, // int %% | null (PR hazır değilken gerçek analiz oranı)
-            'engine' => $review['engine'] ?? 'gnubg', // 'motor' | 'gnubg' (Task 6 rozeti için)
+            'luck'        => $luck,
+            'authPr'      => $authPr,
+            'progress'    => $progressPct, // int %% | null (PR hazır değilken gerçek analiz oranı)
+            'engine'      => $review['engine'] ?? 'gnubg', // 'motor' | 'gnubg' (Task 6 rozeti için)
         ]);
     }
 

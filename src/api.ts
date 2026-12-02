@@ -3593,6 +3593,8 @@ export interface RoomSummary {
   luck?: { white: import('./analysis/matchSummary').LuckInfo | null; black: import('./analysis/matchSummary').LuckInfo | null }
   authPr?: { white: import('./analysis/matchSummary').AuthPr | null; black: import('./analysis/matchSummary').AuthPr | null }
   progress?: number | null // PR hazır değilken gerçek analiz yüzdesi (en yavaş taraf); yoksa null → zaman-tahmini
+  engine?: 'motor' | 'gnubg' // Task 6 rozeti; motor+motorError → terminal hata
+  motorError?: string // motor-review-missing | motor-review-corrupt; set → terminal, poll durur
 }
 export async function roomSummary(code: string): Promise<RoomSummary> {
   return req<RoomSummary>(`/rooms/${encodeURIComponent(code)}/summary`)
