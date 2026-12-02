@@ -24,7 +24,6 @@ BASE=/home/tavla/tavlatv.com/shared/tavlatv-motor
 ENVF=/home/tavla/tavlatv.com/current/backend/.env
 VENV=/home/tavla/tavlatv.com/shared/recognition/venv/bin/python
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CONF_SRC="$HERE/tavlatv-motor.conf"
 
 # EMIT_ONLY: conf'u STDOUT'a yazip cik — sudo/supervisorctl/dosya islemleri YOK.
 # Steps 1-4 (dizin/engine/venv) atlanir; cikti sadece supervisor conf metni.
@@ -75,6 +74,10 @@ fi # end: !EMIT_ONLY
 echo "[5/6] supervisor conf (N-instance 3-havuz)"
 # --- secret al ---
 # EMIT_ONLY modunda GNUBG_SECRET_OVERRIDE test kancasi; normalde .env'den.
+if [ -n "${EMIT_ONLY:-}" ] && [ -z "${GNUBG_SECRET_OVERRIDE:-}" ]; then
+  echo "ERR: EMIT_ONLY=1 requires GNUBG_SECRET_OVERRIDE" >&2
+  exit 1
+fi
 if [ -n "${EMIT_ONLY:-}" ] && [ -n "${GNUBG_SECRET_OVERRIDE:-}" ]; then
   SECRET="$GNUBG_SECRET_OVERRIDE"
 else

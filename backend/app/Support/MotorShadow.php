@@ -9,7 +9,7 @@ use App\Services\GnuBg\GnuBgClient;
 /**
  * Motor-shadow dispatch gate.
  *
- * Kapı: motor_shadow=true + motor_url dolu + (admin_only=false VEYA maç admin içeriyor).
+ * Kapı: motor_shadow=true + motorHeavyBases() boş değil (motor_url VEYA motor_heavy_urls dolu) + (admin_only=false VEYA maç admin içeriyor).
  * Additive: mevcut gnubg/Snowie dispatch'e DOKUNMAZ.
  */
 class MotorShadow

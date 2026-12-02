@@ -77,7 +77,7 @@ return [
 
     // --- MOTOR SHADOW (Faz 3) ----------------------------------------------------------------
     // Yeni TavlaTV motorunun PR'ını gnubg ile paralel (shadow) hesapla; gösterilen PR DEĞIŞMEZ.
-    // motor_shadow=true + motor_url dolu + motor_shadow_admin_only=true -> yalnız admin maçları.
+    // motor_shadow=true + motorHeavyBases() boş değil (motor_url VEYA motor_heavy_urls dolu) -> kapı; motor_shadow_admin_only=true ise yalnız admin maçları.
     'motor_url' => env('GNUBG_MOTOR_URL', ''),
     'motor_shadow' => (bool) env('GNUBG_MOTOR_SHADOW', false),
     'motor_shadow_admin_only' => (bool) env('GNUBG_MOTOR_SHADOW_ADMIN_ONLY', true),
