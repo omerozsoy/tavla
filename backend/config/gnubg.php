@@ -81,4 +81,15 @@ return [
     'motor_url' => env('GNUBG_MOTOR_URL', ''),
     'motor_shadow' => (bool) env('GNUBG_MOTOR_SHADOW', false),
     'motor_shadow_admin_only' => (bool) env('GNUBG_MOTOR_SHADOW_ADMIN_ONLY', true),
+
+    // --- MOTOR HAVUZ (A2) --------------------------------------------------------------------
+    // Faz-3'ten (tekil motor_url) A2'ye (instance havuzu) geçiş; hepsi varsayılan ''.
+    // motor_url_backup: ön plan yedekleri (virgüllü); motor_url ile birlikte foregroundBases.
+    'motor_url_backup' => env('GNUBG_MOTOR_URL_BACKUP', ''),
+    // motor_analysis_urls: arka plan (PR/analiz) havuzu (virgüllü); motorBackgroundBases.
+    'motor_analysis_urls' => env('GNUBG_MOTOR_ANALYSIS_URLS', ''),
+    // motor_heavy_urls: ağır analiz havuzu (virgüllü); motorHeavyBases; boşsa motor_url'e düşer.
+    'motor_heavy_urls' => env('GNUBG_MOTOR_HEAVY_URLS', ''),
+    // motor_units: systemd/supervisor birim adları (virgüllü); motorUnitNames.
+    'motor_units' => env('GNUBG_MOTOR_UNITS', ''),
 ];

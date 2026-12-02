@@ -34,10 +34,7 @@ class GnuBgClient
     public function foregroundBases(): array
     {
         $primary = rtrim((string) config('gnubg.url', 'http://127.0.0.1:8092'), '/');
-        $backups = array_map(
-            fn ($u) => rtrim(trim((string) $u), '/'),
-            explode(',', (string) config('gnubg.url_backup', '')),
-        );
+        $backups = $this->parseCsvBases((string) config('gnubg.url_backup', ''));
 
         return array_values(array_filter(array_merge([$primary], $backups), fn ($u) => $u !== ''));
     }
@@ -45,10 +42,7 @@ class GnuBgClient
     /** ARKA PLAN (PR/heal) instance havuzu: GNUBG_ANALYSIS_URLS. Boşsa [] -> izolasyon yok (ön plan kullanılır). */
     public function backgroundBases(): array
     {
-        return array_values(array_filter(array_map(
-            fn ($u) => rtrim(trim((string) $u), '/'),
-            explode(',', (string) config('gnubg.analysis_urls', '')),
-        ), fn ($u) => $u !== ''));
+        return $this->parseCsvBases((string) config('gnubg.analysis_urls', ''));
     }
 
     /**
@@ -59,10 +53,7 @@ class GnuBgClient
      */
     public function heavyBases(?string $affinity = null): array
     {
-        $pool = array_values(array_filter(array_map(
-            fn ($u) => rtrim(trim((string) $u), '/'),
-            explode(',', (string) config('gnubg.heavy_urls', '')),
-        ), fn ($u) => $u !== ''));
+        $pool = $this->parseCsvBases((string) config('gnubg.heavy_urls', ''));
         if ($pool === []) {
             $pool = [rtrim((string) config('gnubg.heavy_url') ?: (string) config('gnubg.url', 'http://127.0.0.1:8092'), '/')];
         }
@@ -100,6 +91,71 @@ class GnuBgClient
         return array_values(array_filter(array_map(
             fn ($u) => trim((string) $u),
             explode(',', (string) config('gnubg.units', 'gnubg-analysis')),
+        ), fn ($u) => $u !== ''));
+    }
+
+    // --- MOTOR HAVUZ (A2) -------------------------------------------------------------------
+
+    /** ÖN PLAN motor instance havuzu: motor_url + motor_url_backup, sırayla. */
+    public function motorForegroundBases(): array
+    {
+        $primary = rtrim((string) config('gnubg.motor_url', ''), '/');
+        $backups = $this->parseCsvBases((string) config('gnubg.motor_url_backup', ''));
+
+        return array_values(array_filter(array_merge([$primary], $backups), fn ($u) => $u !== ''));
+    }
+
+    /** ARKA PLAN motor analiz havuzu: motor_analysis_urls CSV. Boşsa []. */
+    public function motorBackgroundBases(): array
+    {
+        return $this->parseCsvBases((string) config('gnubg.motor_analysis_urls', ''));
+    }
+
+    /**
+     * AĞIR motor analiz havuzu: motor_heavy_urls CSV, affinity/shuffle + background son-çare.
+     * Boşsa: motor_url set ise [motor_url], yoksa [] (gnubg url fallback'i YOK — boş = "motor yapılandırılmamış").
+     */
+    public function motorHeavyBases(?string $affinity = null): array
+    {
+        $pool = $this->parseCsvBases((string) config('gnubg.motor_heavy_urls', ''));
+        if ($pool === []) {
+            $url = rtrim((string) config('gnubg.motor_url', ''), '/');
+            if ($url === '') {
+                return [];
+            }
+            $pool = [$url];
+        }
+        if (count($pool) > 1) {
+            if ($affinity !== null && $affinity !== '') {
+                sort($pool);
+                $n = count($pool);
+                $home = (int) (crc32($affinity) % $n);
+                $pool = array_merge(array_slice($pool, $home), array_slice($pool, 0, $home));
+            } else {
+                shuffle($pool);
+            }
+        }
+
+        return array_values(array_unique(array_merge($pool, $this->motorBackgroundBases())));
+    }
+
+    /** Motor supervisor/systemd birim adları: motor_units CSV (trim, URL değil). */
+    public function motorUnitNames(): array
+    {
+        return array_values(array_filter(array_map(
+            fn ($u) => trim((string) $u),
+            explode(',', (string) config('gnubg.motor_units', '')),
+        ), fn ($u) => $u !== ''));
+    }
+
+    // --- YARDIMCI ------------------------------------------------------------------------------
+
+    /** CSV URL listesini parse eder: explode → trim → rtrim('/') → boşları at. */
+    private function parseCsvBases(?string $csv): array
+    {
+        return array_values(array_filter(array_map(
+            fn ($u) => rtrim(trim((string) $u), '/'),
+            explode(',', (string) $csv),
         ), fn ($u) => $u !== ''));
     }
 
