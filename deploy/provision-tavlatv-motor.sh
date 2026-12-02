@@ -37,6 +37,19 @@ else
   echo "   ENGINE_TGZ verilmedi -> mevcut $BASE/engine kullanilir"
 fi
 
+echo "[2b/6] engine-overrides overlay (repo -> engine, blob'dan SONRA)"
+# engine-overrides/ repo'nun kanonik yamalaridir (fast=True + top_k move-filter).
+# Engine tarball Desktop'tan gelir; override'lar HER ZAMAN ustune yazilir ki
+# reprovision fast/top_k'yi geri almasin (idempotent).
+if [ -n "${SERVICE_SRC:-}" ] && [ -d "$SERVICE_SRC/engine-overrides" ]; then
+  for f in tavlatv_search.py tavlatv_server.py; do
+    sudo -n -u tavla cp "$SERVICE_SRC/engine-overrides/$f" "$BASE/engine/$f"
+  done
+  echo "   engine-overrides overlay OK (fast=True + top_k)"
+else
+  echo "   engine-overrides atlandi (SERVICE_SRC yok)"
+fi
+
 echo "[3/6] adapter service dosyalari (opsiyonel)"
 if [ -n "${SERVICE_SRC:-}" ]; then
   for f in adapter.py convert.py contract.py; do
