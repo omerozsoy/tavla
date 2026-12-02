@@ -161,6 +161,56 @@ class MotorAuthoritativePrTest extends TestCase
     }
 
     /**
+     * pvb/bot maçı (room_code var, rakip MatchResult SATIRI YOK, motor_opponent_pr dolu)
+     * → flag=admin, admin self → displayed opponent PR = motor_opponent_pr (null değil, gnubg_opponent_pr değil).
+     */
+    public function test_pvb_bot_match_opponent_uses_motor(): void
+    {
+        config(['gnubg.motor_authoritative' => 'admin']);
+
+        $admin = $this->admin('pvb');
+        $mr = MatchResult::create([
+            'user_id'          => $admin->id,
+            'won'              => true,
+            'opponent_rating'  => 1500,
+            'rating_before'    => 1500,
+            'rating_after'     => 1500,
+            'delta'            => 0,
+            'match_length'     => 5,
+            'match_type'       => 'match',
+            'room_code'        => 'PVBRM1',  // bot maç: rakip satırı yok
+        ]);
+        $mr->forceFill([
+            'gnubg_pr'               => 3.0,
+            'gnubg_opponent_pr'      => 5.5,  // gnubg rakip değeri — motor yolunda KULLANILMAMALI
+            'motor_pr'               => 1.8,
+            'motor_opponent_pr'      => 4.2,  // motor rakip değeri — BUNU döndürmeli
+        ])->save();
+
+        // Rakip MatchResult SATIRI YOK — saf pvb/bot senaryosu
+        $this->assertSame(0,
+            MatchResult::where('room_code', 'PVBRM1')->where('user_id', '!=', $admin->id)->count(),
+            'Bot maç: rakip satırı olmamalı'
+        );
+
+        Sanctum::actingAs($admin);
+
+        $row = collect($this->getJson('/api/me/matches')->assertOk()->json('matches'))
+            ->firstWhere('room_code', 'PVBRM1');
+
+        $this->assertNotNull($row, 'Maç listede görünmeli');
+
+        // Self motor_pr
+        $this->assertSame(1.8, (float) $row['gnubg_pr'], 'self: motor_pr yansımalı');
+        $this->assertSame('motor', $row['engine'],        'engine=motor');
+
+        // Bot rakip: motor_opponent_pr döndürmeli; gnubg_opponent_pr (5.5) DEĞİL, null DEĞİL
+        $this->assertNotNull($row['opponent_gnubg_pr'],   'motor_opponent_pr null OLMAMALI');
+        $this->assertSame(4.2, (float) $row['opponent_gnubg_pr'], 'motor_opponent_pr → opponent_gnubg_pr');
+        $this->assertNotSame(5.5, (float) $row['opponent_gnubg_pr'], 'gnubg_opponent_pr (5.5) dönmemeli');
+    }
+
+    /**
      * Rakip satırından çekilen opponent_gnubg_pr da motor_opponent_pr'a yönlendirilmeli
      * (admin maç, bayrak=admin, her iki satır online maç gibi room_code ile eşleşiyor).
      */

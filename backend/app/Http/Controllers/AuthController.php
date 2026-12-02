@@ -1907,6 +1907,8 @@ class AuthController extends Controller
         // gösterilen pr/checker/cube alanları bunlardan gelir (NULL bile olsa gnubg'ye DÜŞME).
         $hasMotor = Schema::hasColumn('match_results', 'motor_pr');
         $hasMotorSplit = Schema::hasColumn('match_results', 'motor_checker_pr');
+        $hasMotorOpp = Schema::hasColumn('match_results', 'motor_opponent_pr');
+        $hasMotorOppSplit = Schema::hasColumn('match_results', 'motor_opponent_checker_pr');
         // Listede LOG'un kendisini CEKME (buyuk); yalnizca var mi diye bak (has_log).
         // user_id: motorAuthoritative($adminIds) için gerekli (user_id WHERE koşulunda var ama SELECT'e de ekle).
         $cols = ['id', 'user_id', 'won', 'opponent_rating', 'rating_before', 'rating_after', 'delta', 'match_length', 'pr', 'coins_after', 'created_at'];
@@ -1930,6 +1932,12 @@ class AuthController extends Controller
         }
         if ($hasMotorSplit) {
             $cols = array_merge($cols, ['motor_checker_pr', 'motor_cube_pr']);
+        }
+        if ($hasMotorOpp) {
+            $cols[] = 'motor_opponent_pr'; // pvb/bot rakip motor otoriter PR
+        }
+        if ($hasMotorOppSplit) {
+            $cols = array_merge($cols, ['motor_opponent_checker_pr', 'motor_opponent_cube_pr']);
         }
         // opponent_user_id: motorAuthoritative per-maç kararı için gerekli
         if (Schema::hasColumn('match_results', 'opponent_user_id')) {
@@ -2104,7 +2112,7 @@ class AuthController extends Controller
             ->map(function ($m) use (
                 $me, $hasNew, $hasOpp, $hasOppLuckMwc, $hasMwc, $hasEmg, $hasJokers, $hasOppEmg,
                 $hasOppJokers, $hasRoom, $hasLog, $hasGnubg, $hasGnubgSplit, $hasOppGnubg,
-                $hasOppGnubgSplit, $hasMotor, $hasMotorSplit,
+                $hasOppGnubgSplit, $hasMotor, $hasMotorSplit, $hasMotorOpp, $hasMotorOppSplit,
                 $oppRatingByRoom, $oppLuckMwcByRoom, $oppLuckEmgByRoom, $oppLuckJokersByRoom,
                 $oppPrByRoom, $classicByRoom, $motorAdminIds
             ) {
@@ -2127,13 +2135,13 @@ class AuthController extends Controller
                 $oppEntry = ($hasRoom && $m->room_code && isset($oppPrByRoom[$m->room_code]))
                     ? $oppPrByRoom[$m->room_code] : null;
                 $displayedOppPr = $isMotor
-                    ? ($oppEntry !== null ? $oppEntry['motor_pr'] : ($hasOppGnubg ? null : null))
+                    ? ($oppEntry !== null ? $oppEntry['motor_pr'] : ($hasMotorOpp ? $m->motor_opponent_pr : null))
                     : ($oppEntry !== null ? $oppEntry['pr'] : ($hasOppGnubg ? $m->gnubg_opponent_pr : null));
                 $displayedOppCheckerPr = $isMotor
-                    ? ($oppEntry !== null ? $oppEntry['motor_checker'] : null)
+                    ? ($oppEntry !== null ? $oppEntry['motor_checker'] : ($hasMotorOppSplit ? $m->motor_opponent_checker_pr : null))
                     : ($oppEntry !== null ? $oppEntry['checker'] : ($hasOppGnubgSplit ? $m->gnubg_opponent_checker_pr : null));
                 $displayedOppCubePr = $isMotor
-                    ? ($oppEntry !== null ? $oppEntry['motor_cube'] : null)
+                    ? ($oppEntry !== null ? $oppEntry['motor_cube'] : ($hasMotorOppSplit ? $m->motor_opponent_cube_pr : null))
                     : ($oppEntry !== null ? $oppEntry['cube'] : ($hasOppGnubgSplit ? $m->gnubg_opponent_cube_pr : null));
 
                 return [
