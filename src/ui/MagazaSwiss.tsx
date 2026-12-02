@@ -810,6 +810,12 @@ function CartSection({
       return
     }
     const moneyDue = !!memItem || moneyTotalTL > 0
+    // iOS App Store (2.5.19/3.1.1): uygulama-ici web odemesi (kart/havale) YOK. Dijital mal Apple
+    // IAP'ten; gercek-para checkout kapali. Jetonla (coin) odeme serbest (coin zaten IAP'ten).
+    if (moneyDue && DIGITAL_IAP_ONLY) {
+      setErr('Bu odeme uygulama icinde yapilamiyor. Jeton ve uyelik icin App Store satin alimini kullan.')
+      return
+    }
     const method: PayMethod = moneyDue ? payMethod : 'card'
     // HAVALE: kaydı ŞİMDİ oluşturma. Onay ekranını göster; "Siparişi Onayla" doCheckout'u çalıştırır
     // -> pending Payment O AN oluşur (panele düşer) + referans verilir. Vazgeçen panele düşmez.
@@ -1038,9 +1044,14 @@ function CartSection({
 
             {err && <p className="mgz-err" role="alert">{err}</p>}
 
-            <button type="button" className="mgz-btn mgz-btn-lg mgz-checkout" disabled={busy || shippingRequired} onClick={checkout}>
-              <Icon name={memItem || moneyTotalTL > 0 ? 'lock' : 'check'} size={16} /> {busy ? 'İşleniyor…' : ctaLabel}
-            </button>
+            {(memItem || moneyTotalTL > 0) && DIGITAL_IAP_ONLY ? (
+              /* iOS: web odemesi (kart/havale) yok -> gercek-para checkout'u gizle, App Store'a yonlendir. */
+              <p className="mgz-note mgz-state">Bu urunler uygulama icinde satin alinamiyor. Jeton ve uyelik icin App Store satin alimini kullan.</p>
+            ) : (
+              <button type="button" className="mgz-btn mgz-btn-lg mgz-checkout" disabled={busy || shippingRequired} onClick={checkout}>
+                <Icon name={memItem || moneyTotalTL > 0 ? 'lock' : 'check'} size={16} /> {busy ? 'İşleniyor…' : ctaLabel}
+              </button>
+            )}
             <p className="mgz-secure">
               <Icon name="shield-check" size={13} />{' '}
               {memItem || moneyTotalTL > 0

@@ -1347,7 +1347,11 @@ export interface BankInfo {
   note?: string
 }
 export async function getBankTransferInfo(): Promise<BankInfo> {
-  return req('/pay/bank-transfer')
+  const info = await req<BankInfo>('/pay/bank-transfer')
+  // iOS App Store (2.5.19/3.1.1): uygulama-ici havale/EFT odeme yolu GOSTERILMEZ -> enabled=false'a
+  // zorla (tum method picker'lari + havale ekranlari bankInfo?.enabled'e bagli, hepsi kapanir).
+  // Kart akisi icin gereken card_gateway KORUNUR. Web/Android etkilenmez.
+  return isIOSNativeApp() ? { ...info, enabled: false } : info
 }
 
 // Abonelik odemesi baslat. Kart: {url} doner. Havale: BankTransferResult doner.
@@ -1356,6 +1360,8 @@ export async function subscribe(
   period: 'yearly' = 'yearly', // yalnız yıllık üyelik (aylık kaldırıldı)
   method: PayMethod = 'card',
 ): Promise<CheckoutResult> {
+  // iOS App Store: premium dijital mal web odemesi YOK -> yalniz Apple IAP.
+  if (isIOSNativeApp()) throw new Error('Uyelik icin App Store satin alimini kullan.')
   return req('/subscribe', { method: 'POST', body: JSON.stringify({ plan, period, method }) })
 }
 // Sepetteki coin paketlerini satin al -> odeme kaydi olusur.
@@ -1365,12 +1371,16 @@ export async function buyCoins(
   code?: string | null,
   method: PayMethod = 'card',
 ): Promise<CheckoutResult> {
+  // iOS App Store (3.1.1): dijital mal web odemesi YOK -> coin yalniz Apple IAP. Hard guard (UI gated olsa da).
+  if (isIOSNativeApp()) throw new Error('Jeton satin almak icin App Store satin alimini kullan.')
   return req('/shop/coins', { method: 'POST', body: JSON.stringify({ items, code: code || undefined, method }) })
 }
 
 // "Üyeliğini Uzat" -> 1 yillik Premium uzatma satin al. Fiyat SUNUCUDA (config/paytr.renew).
 // Kart: submitUrl -> uygulama-ici kart formu. Havale: IBAN + referans. amount: kurus.
 export async function buyMembership(method: PayMethod = 'card'): Promise<CheckoutResult> {
+  // iOS App Store (3.1.1): premium dijital mal web odemesi YOK -> yalniz Apple IAP paywall. Hard guard.
+  if (isIOSNativeApp()) throw new Error('Uyelik icin App Store satin alimini kullan.')
   return req('/shop/membership', { method: 'POST', body: JSON.stringify({ method }) })
 }
 
@@ -1545,6 +1555,9 @@ export async function cartCheckout(input: {
   code?: string | null
   method?: PayMethod
 }): Promise<CheckoutResult> {
+  // iOS App Store: uygulama-ici web odemesi (kart/havale) YOK. Coin paketi Apple IAP'ten; para-urun
+  // uygulama icinde satilmaz. Hard guard (UI gated olsa da transaction'i garanti kapatir).
+  if (isIOSNativeApp()) throw new Error('Uygulama icinde odeme yapilamiyor. App Store satin alimini kullan.')
   return req('/shop/cart-checkout', { method: 'POST', body: JSON.stringify(input) })
 }
 
