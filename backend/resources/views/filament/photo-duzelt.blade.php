@@ -84,9 +84,21 @@
         barV(k) { return this.pos.bar?.[k] || 0 },
         bar(k, d) { if (!this.pos.bar) this.pos.bar = { white: 0, black: 0 }; this.pos.bar[k] = Math.max(0, Math.min(15, this.barV(k) + d)); this.sync() },
         paintBar(k) { this.bar(k, this.brush === 'erase' ? -1 : 1) },
-        // Sürükle-boya: basınca başla + o noktayı boya; sürüklerken girilen HER yeni noktaya bir taş.
-        paintStart(i) { this.dragging = true; this.lastPaint = i; this.paint(i) },
-        paintDrag(i) { if (this.dragging && i !== this.lastPaint) { this.lastPaint = i; this.paint(i) } },
+        // Sürükle-boya (fare + DOKUNMATİK): basınca başla + o noktayı boya; sürüklerken parmağın/imlecin
+        // altındaki elemanı elementFromPoint ile bul (dokunmatikte pointerenter gelmez) → yeni noktaya bir taş.
+        releaseCap(ev) { try { if (ev && ev.target && ev.pointerId != null) ev.target.releasePointerCapture(ev.pointerId) } catch (e) {} },
+        paintStart(i, ev) { this.releaseCap(ev); this.dragging = true; this.lastPaint = i; this.paint(i) },
+        paintBarStart(k, ev) { this.releaseCap(ev); this.dragging = true; this.lastPaint = 'bar:' + k; this.paintBar(k) },
+        dragMove(ev) {
+            if (!this.dragging) return
+            if (ev.preventDefault) ev.preventDefault()
+            const el = document.elementFromPoint(ev.clientX, ev.clientY)
+            if (!el || !el.getAttribute) return
+            const pt = el.getAttribute('data-pt')
+            if (pt !== null) { const i = Number(pt); if (i !== this.lastPaint) { this.lastPaint = i; this.paint(i) } return }
+            const bk = el.getAttribute('data-bar')
+            if (bk) { const tok = 'bar:' + bk; if (tok !== this.lastPaint) { this.lastPaint = tok; this.paintBar(bk) } }
+        },
         endDrag() { this.dragging = false; this.lastPaint = null },
         syncDice() { this.pos.dice = [Number(this.d0), Number(this.d1)].filter(x => x >= 1 && x <= 6); this.sync() },
         setTurn(t) { this.pos.turn = t; this.sync() },
@@ -170,7 +182,8 @@
 
         <div style="display:flex;flex-direction:column;align-items:center;gap:4px">
             <svg viewBox="0 0 {{ $W }} {{ $H }}" role="img" aria-label="Düzeltme tahtası" class="fd-board"
-                style="background:#1b2730;border-radius:10px;touch-action:manipulation">
+                @pointermove="dragMove($event)"
+                style="background:#1b2730;border-radius:10px;touch-action:none">
                 <rect x="0" y="0" width="{{ $W }}" height="{{ $H }}" rx="8" fill="#1b2730"/>
                 <rect x="{{ $W / 2 - $barW / 2 }}" y="0" width="{{ $barW }}" height="{{ $H }}" fill="#0f1720"/>
                 @foreach ([['top', true], ['bot', false]] as [$half, $isTop])
@@ -194,7 +207,7 @@
                             font-weight="700" x-show="mag({{ $idx }}) > 5" x-text="mag({{ $idx }})"
                             :fill="(pos.points[{{ $idx }}]>0) !== mineDark ? '#333' : '#fff'" style="pointer-events:none"/>
                         <rect x="{{ $x - $pw / 2 }}" y="{{ $isTop ? 0 : $H / 2 }}" width="{{ $pw }}" height="{{ $H / 2 }}"
-                            fill="transparent" style="cursor:pointer" @pointerdown="paintStart({{ $idx }})" @pointerenter="paintDrag({{ $idx }})"/>
+                            fill="transparent" style="cursor:pointer" data-pt="{{ $idx }}" @pointerdown="paintStart({{ $idx }}, $event)"/>
                     @endfor
                 @endforeach
                 @php
@@ -215,9 +228,9 @@
                     x-show="barV('white') > 5" x-text="barV('white')" :fill="mineDark ? '#fff' : '#333'" style="pointer-events:none"/>
                 {{-- Bara tıkla → kırık pul ekle (Taş Sil fırçasıyla azalt): üst-orta=Rakip, alt-orta=Sen --}}
                 <rect x="{{ $W / 2 - $barW / 2 }}" y="0" width="{{ $barW }}" height="{{ $H / 2 }}"
-                    fill="transparent" style="cursor:pointer" @click="paintBar('black')"/>
+                    fill="transparent" style="cursor:pointer" data-bar="black" @pointerdown="paintBarStart('black', $event)"/>
                 <rect x="{{ $W / 2 - $barW / 2 }}" y="{{ $H / 2 }}" width="{{ $barW }}" height="{{ $H / 2 }}"
-                    fill="transparent" style="cursor:pointer" @click="paintBar('white')"/>
+                    fill="transparent" style="cursor:pointer" data-bar="white" @pointerdown="paintBarStart('white', $event)"/>
             </svg>
 
             {{-- Bar / Sıra / Zar / Küp --}}
