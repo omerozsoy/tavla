@@ -1413,7 +1413,7 @@ class RoomController extends Controller
         // hata. Artık istisnayı YUT -> ready:false dön; izleyici poll'u (3sn) nazikçe tekrar dener,
         // review cache'lenince (job/warmup) 200+ready gelir. (Önbellekli maçlarda zaten anında döner.)
         try {
-            $review = $src->gnubgReview(2);
+            $review = $src->authoritativeReview(2);
         } catch (\Throwable $e) {
             return response()->json(['ready' => false]);
         }
@@ -1466,6 +1466,7 @@ class RoomController extends Controller
             'luck' => $luck,
             'authPr' => $authPr,
             'progress' => $progressPct, // int %% | null (PR hazır değilken gerçek analiz oranı)
+            'engine' => $review['engine'] ?? 'gnubg', // 'motor' | 'gnubg' (Task 6 rozeti için)
         ]);
     }
 

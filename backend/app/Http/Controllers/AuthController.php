@@ -2202,8 +2202,8 @@ class AuthController extends Controller
             return response()->json(['message' => 'Yetkisiz.'], 403);
         }
         $plies = max(0, min(3, (int) $request->query('plies', 2)));
-        // Ortak kaynak (match_moves veya client log -> .mat -> gnubg; önbellekli). Bkz MatchResult::gnubgReview.
-        $res = $match->gnubgReview($plies);
+        // Ortak kaynak (motor veya gnubg; flag=admin → motor-only). Bkz MatchResult::authoritativeReview.
+        $res = $match->authoritativeReview($plies);
         // hc: self/opp hizalaması için (client log'suz satırda rakipten türetilir); yanıta eklenir.
         $hc = $match->analysisHc();
         if (empty($res['ok'])) {
