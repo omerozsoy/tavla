@@ -1903,8 +1903,13 @@ class AuthController extends Controller
         $hasGnubgSplit = Schema::hasColumn('match_results', 'gnubg_checker_pr');
         $hasOppGnubg = Schema::hasColumn('match_results', 'gnubg_opponent_pr');
         $hasOppGnubgSplit = Schema::hasColumn('match_results', 'gnubg_opponent_checker_pr');
+        // Motor PR kolonları (Faz-4a Task 1 migration). motorAuthoritative=true maçlarda
+        // gösterilen pr/checker/cube alanları bunlardan gelir (NULL bile olsa gnubg'ye DÜŞME).
+        $hasMotor = Schema::hasColumn('match_results', 'motor_pr');
+        $hasMotorSplit = Schema::hasColumn('match_results', 'motor_checker_pr');
         // Listede LOG'un kendisini CEKME (buyuk); yalnizca var mi diye bak (has_log).
-        $cols = ['id', 'won', 'opponent_rating', 'rating_before', 'rating_after', 'delta', 'match_length', 'pr', 'coins_after', 'created_at'];
+        // user_id: motorAuthoritative($adminIds) için gerekli (user_id WHERE koşulunda var ama SELECT'e de ekle).
+        $cols = ['id', 'user_id', 'won', 'opponent_rating', 'rating_before', 'rating_after', 'delta', 'match_length', 'pr', 'coins_after', 'created_at'];
         if (Schema::hasColumn('match_results', 'pr_rating_bonus')) {
             $cols[] = 'pr_rating_bonus'; // PR ×2 ödülü (delta bunu DAHİL eder); >0 -> istemci "×2" rozeti çizer
         }
@@ -1919,6 +1924,16 @@ class AuthController extends Controller
         }
         if ($hasOppGnubgSplit) {
             $cols = array_merge($cols, ['gnubg_opponent_checker_pr', 'gnubg_opponent_cube_pr']);
+        }
+        if ($hasMotor) {
+            $cols[] = 'motor_pr';
+        }
+        if ($hasMotorSplit) {
+            $cols = array_merge($cols, ['motor_checker_pr', 'motor_cube_pr']);
+        }
+        // opponent_user_id: motorAuthoritative per-maç kararı için gerekli
+        if (Schema::hasColumn('match_results', 'opponent_user_id')) {
+            $cols[] = 'opponent_user_id';
         }
         if ($hasNew) {
             $cols = array_merge($cols, ['score_self', 'score_opp']);
@@ -2027,10 +2042,16 @@ class AuthController extends Controller
                 if ($hasGnubgSplit) {
                     $oppCols = array_merge($oppCols, ['gnubg_checker_pr', 'gnubg_cube_pr']);
                 }
+                if ($hasMotor) {
+                    $oppCols[] = 'motor_pr';
+                }
+                if ($hasMotorSplit) {
+                    $oppCols = array_merge($oppCols, ['motor_checker_pr', 'motor_cube_pr']);
+                }
                 MatchResult::whereIn('room_code', $codes)
                     ->where('user_id', '!=', $me->id)
                     ->get($oppCols)
-                    ->each(function ($r) use (&$oppLuckMwcByRoom, &$oppLuckEmgByRoom, &$oppLuckJokersByRoom, &$oppPrByRoom, &$oppRatingByRoom, $hasMwc, $hasEmg, $hasJokers, $hasGnubg, $hasGnubgSplit) {
+                    ->each(function ($r) use (&$oppLuckMwcByRoom, &$oppLuckEmgByRoom, &$oppLuckJokersByRoom, &$oppPrByRoom, &$oppRatingByRoom, $hasMwc, $hasEmg, $hasJokers, $hasGnubg, $hasGnubgSplit, $hasMotor, $hasMotorSplit) {
                         $oppRatingByRoom[$r->room_code] = [
                             'rating_after' => $r->rating_after !== null ? (int) $r->rating_after : null,
                             'delta' => ($r->rated && $r->delta !== null) ? (int) $r->delta : null,
@@ -2049,6 +2070,10 @@ class AuthController extends Controller
                                 'pr' => $r->gnubg_pr,
                                 'checker' => $hasGnubgSplit ? $r->gnubg_checker_pr : null,
                                 'cube' => $hasGnubgSplit ? $r->gnubg_cube_pr : null,
+                                // motor opp değerleri (motorAuthoritative kararında kullanılır)
+                                'motor_pr' => $hasMotor ? $r->motor_pr : null,
+                                'motor_checker' => $hasMotorSplit ? $r->motor_checker_pr : null,
+                                'motor_cube' => $hasMotorSplit ? $r->motor_cube_pr : null,
                             ];
                         }
                     });
@@ -2069,8 +2094,49 @@ class AuthController extends Controller
             }
         }
 
+        // Motor PR tercihi: admin ID setini BİR KEZ çek (per-maç DB sorgusu değil).
+        // motorAuthoritative('admin') bayrağı kapalıysa bu liste kullanılmaz ama hızlıdır (boş array).
+        $motorAdminIds = (config('gnubg.motor_authoritative') === 'admin')
+            ? User::where('is_admin', true)->pluck('id')->map(fn ($id) => (int) $id)->values()->all()
+            : [];
+
         $matches = $rows
-            ->map(fn ($m) => [
+            ->map(function ($m) use (
+                $me, $hasNew, $hasOpp, $hasOppLuckMwc, $hasMwc, $hasEmg, $hasJokers, $hasOppEmg,
+                $hasOppJokers, $hasRoom, $hasLog, $hasGnubg, $hasGnubgSplit, $hasOppGnubg,
+                $hasOppGnubgSplit, $hasMotor, $hasMotorSplit,
+                $oppRatingByRoom, $oppLuckMwcByRoom, $oppLuckEmgByRoom, $oppLuckJokersByRoom,
+                $oppPrByRoom, $classicByRoom, $motorAdminIds
+            ) {
+                // Per-maç: motor otoriter mi? (in-memory, DB sorgusu yok)
+                $isMotor = $m->motorAuthoritative($motorAdminIds);
+                $engine = $isMotor ? 'motor' : 'gnubg';
+
+                // Displayed self PR: motor-otoriter ise motor_* (NULL bile olsa gnubg'ye DÜŞME).
+                $displayedPr = $isMotor
+                    ? ($hasMotor ? $m->motor_pr : null)
+                    : ($hasGnubg ? $m->gnubg_pr : null);
+                $displayedCheckerPr = $isMotor
+                    ? ($hasMotorSplit ? $m->motor_checker_pr : null)
+                    : ($hasGnubgSplit ? $m->gnubg_checker_pr : null);
+                $displayedCubePr = $isMotor
+                    ? ($hasMotorSplit ? $m->motor_cube_pr : null)
+                    : ($hasGnubgSplit ? $m->gnubg_cube_pr : null);
+
+                // Displayed opponent PR: online maç → karşı satırdan, pvb/terk → kendi satırının _opponent_ kolonu.
+                $oppEntry = ($hasRoom && $m->room_code && isset($oppPrByRoom[$m->room_code]))
+                    ? $oppPrByRoom[$m->room_code] : null;
+                $displayedOppPr = $isMotor
+                    ? ($oppEntry !== null ? $oppEntry['motor_pr'] : ($hasOppGnubg ? null : null))
+                    : ($oppEntry !== null ? $oppEntry['pr'] : ($hasOppGnubg ? $m->gnubg_opponent_pr : null));
+                $displayedOppCheckerPr = $isMotor
+                    ? ($oppEntry !== null ? $oppEntry['motor_checker'] : null)
+                    : ($oppEntry !== null ? $oppEntry['checker'] : ($hasOppGnubgSplit ? $m->gnubg_opponent_checker_pr : null));
+                $displayedOppCubePr = $isMotor
+                    ? ($oppEntry !== null ? $oppEntry['motor_cube'] : null)
+                    : ($oppEntry !== null ? $oppEntry['cube'] : ($hasOppGnubgSplit ? $m->gnubg_opponent_cube_pr : null));
+
+                return [
                 'id' => $m->id,
                 'won' => (bool) $m->won,
                 'self_name' => $me->nickname,
@@ -2106,28 +2172,25 @@ class AuthController extends Controller
                     : (($hasRoom && $hasJokers && $m->room_code) ? ($oppLuckJokersByRoom[$m->room_code] ?? null) : null),
                 'score_self' => $hasNew ? $m->score_self : null,
                 'score_opp' => $hasNew ? $m->score_opp : null,
-                // TEK-KAYNAK PR (otoriter=gnubg): self kendi satırından; rakip online'da karşı satırdan
-                // (oda-eşleşmesi), pvb/terk'te self satırının gnubg_opponent_* kolonundan. İstatistik
-                // paneli bunlarla sonuç kartıyla AYNI tek doğru PR'ı gösterir.
-                'gnubg_pr' => $hasGnubg ? $m->gnubg_pr : null,
-                'gnubg_checker_pr' => $hasGnubgSplit ? $m->gnubg_checker_pr : null,
-                'gnubg_cube_pr' => $hasGnubgSplit ? $m->gnubg_cube_pr : null,
-                'opponent_gnubg_pr' => ($hasRoom && $m->room_code && isset($oppPrByRoom[$m->room_code]))
-                    ? $oppPrByRoom[$m->room_code]['pr']
-                    : ($hasOppGnubg ? $m->gnubg_opponent_pr : null),
-                'opponent_gnubg_checker_pr' => ($hasRoom && $m->room_code && isset($oppPrByRoom[$m->room_code]))
-                    ? $oppPrByRoom[$m->room_code]['checker']
-                    : ($hasOppGnubgSplit ? $m->gnubg_opponent_checker_pr : null),
-                'opponent_gnubg_cube_pr' => ($hasRoom && $m->room_code && isset($oppPrByRoom[$m->room_code]))
-                    ? $oppPrByRoom[$m->room_code]['cube']
-                    : ($hasOppGnubgSplit ? $m->gnubg_opponent_cube_pr : null),
+                // TEK-KAYNAK PR: motorAuthoritative → motor_* (NULL bile olsa gnubg'ye DÜŞME),
+                // aksi halde gnubg_*. Self satırından; rakip online'da karşı satırdan (oda-eşleşmesi),
+                // pvb/terk'te self satırının _opponent_ kolonundan. İstatistik paneli sonuç kartıyla AYNI.
+                'gnubg_pr' => $displayedPr,
+                'gnubg_checker_pr' => $displayedCheckerPr,
+                'gnubg_cube_pr' => $displayedCubePr,
+                'opponent_gnubg_pr' => $displayedOppPr,
+                'opponent_gnubg_checker_pr' => $displayedOppCheckerPr,
+                'opponent_gnubg_cube_pr' => $displayedOppCubePr,
+                // Analiz motoru: 'motor' (Faz-4a admin flag) veya 'gnubg'.
+                'engine' => $engine,
                 'has_log' => $hasLog ? (bool) $m->has_log : false,
                 'classic' => ($hasRoom && $m->room_code) ? ($classicByRoom[$m->room_code] ?? false) : false,
                 // ORTAK MAÇ KODU: bir online maç iki satır/iki id üretir (her oyuncu kendi satırı).
                 // Kullanıcıya satır id'si DEĞİL, iki tarafta da AYNI olan oda kodu gösterilir -> "ortak maç".
                 'room_code' => $hasRoom ? $m->room_code : null,
                 'created_at' => optional($m->created_at)->toIso8601String(),
-            ]);
+                ];
+            });
 
         return response()->json(['matches' => $matches]);
     }
