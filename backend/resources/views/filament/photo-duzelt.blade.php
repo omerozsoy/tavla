@@ -61,6 +61,8 @@
         brush: 'me',
         zoom: false,
         rot: 0,
+        dragging: false,
+        lastPaint: null,
         d0: ((@js($this->pos['dice'] ?? []))[0] || 0),
         d1: ((@js($this->pos['dice'] ?? []))[1] || 0),
         mag(i) { return Math.abs(this.pos.points?.[i] || 0) },
@@ -82,6 +84,10 @@
         barV(k) { return this.pos.bar?.[k] || 0 },
         bar(k, d) { if (!this.pos.bar) this.pos.bar = { white: 0, black: 0 }; this.pos.bar[k] = Math.max(0, Math.min(15, this.barV(k) + d)); this.sync() },
         paintBar(k) { this.bar(k, this.brush === 'erase' ? -1 : 1) },
+        // Sürükle-boya: basınca başla + o noktayı boya; sürüklerken girilen HER yeni noktaya bir taş.
+        paintStart(i) { this.dragging = true; this.lastPaint = i; this.paint(i) },
+        paintDrag(i) { if (this.dragging && i !== this.lastPaint) { this.lastPaint = i; this.paint(i) } },
+        endDrag() { this.dragging = false; this.lastPaint = null },
         syncDice() { this.pos.dice = [Number(this.d0), Number(this.d1)].filter(x => x >= 1 && x <= 6); this.sync() },
         setTurn(t) { this.pos.turn = t; this.sync() },
         // YÖN: Ben (fotoğrafçı/Sen) hangi renk? Recognition yanlışsa tüm sen/rakip ATAMASI terstir
@@ -126,7 +132,7 @@
         },
         // Düzeltilmiş konumu Livewire $pos'una deferred yaz (Kaydet action commit'inde uçar).
         sync() { this.$wire.set('pos', this.pos, false) }
-    }">
+    }" @pointerup.window="endDrag()" @pointercancel.window="endDrag()">
 
     {{-- Yön (Ben hangi renk?) + Fırça --}}
     <div class="fd-card" style="display:flex;flex-direction:column;gap:10px">
@@ -188,7 +194,7 @@
                             font-weight="700" x-show="mag({{ $idx }}) > 5" x-text="mag({{ $idx }})"
                             :fill="(pos.points[{{ $idx }}]>0) !== mineDark ? '#333' : '#fff'" style="pointer-events:none"/>
                         <rect x="{{ $x - $pw / 2 }}" y="{{ $isTop ? 0 : $H / 2 }}" width="{{ $pw }}" height="{{ $H / 2 }}"
-                            fill="transparent" style="cursor:pointer" @click="paint({{ $idx }})"/>
+                            fill="transparent" style="cursor:pointer" @pointerdown="paintStart({{ $idx }})" @pointerenter="paintDrag({{ $idx }})"/>
                     @endfor
                 @endforeach
                 @php
