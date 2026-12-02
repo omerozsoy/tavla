@@ -12,6 +12,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * SHADOW PR: Yeni TavlaTV motorunun PR'ını motor_* kolonlara yazar.
@@ -106,6 +107,12 @@ class MotorShadowPrJob implements ShouldQueue
                     'motor_opponent_cube_pr' => $opp['cube_pr'],
                     'motor_pr_at' => now(),
                 ];
+
+                // Task 1: motor_review önbelleği — gnubg_review'ün motor ikizi.
+                if (Schema::hasColumn('match_results', 'motor_review')) {
+                    $upd['motor_review']    = json_encode($res);
+                    $upd['motor_review_at'] = now();
+                }
 
                 MatchResult::where('id', $row->id)->update($upd);
             }
