@@ -26,6 +26,10 @@ VENV=/home/tavla/tavlatv.com/shared/recognition/venv/bin/python
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CONF_SRC="$HERE/tavlatv-motor.conf"
 
+# EMIT_ONLY: conf'u STDOUT'a yazip cik — sudo/supervisorctl/dosya islemleri YOK.
+# Steps 1-4 (dizin/engine/venv) atlanir; cikti sadece supervisor conf metni.
+if [ -z "${EMIT_ONLY:-}" ]; then
+
 echo "[1/6] dizinler"
 sudo -n -u tavla mkdir -p "$BASE/engine" "$BASE/service"
 
@@ -66,17 +70,62 @@ if ! "$VENV" -c 'import numpy' >/dev/null 2>&1; then
 fi
 echo "   numpy OK"
 
-echo "[5/6] supervisor conf (secret .env'den, chmod 600)"
-[ -f "$CONF_SRC" ] || { echo "ERR: conf sablonu yok: $CONF_SRC"; exit 1; }
-SECRET=$(sudo -n grep '^GNUBG_SECRET=' "$ENVF" | head -1 | cut -d= -f2-)
-SECRET="${SECRET%\"}"; SECRET="${SECRET#\"}"; SECRET="${SECRET%\'}"; SECRET="${SECRET#\'}"
-[ -n "$SECRET" ] || { echo "ERR: GNUBG_SECRET bos"; exit 1; }
+fi # end: !EMIT_ONLY
+
+echo "[5/6] supervisor conf (N-instance 3-havuz)"
+# --- secret al ---
+# EMIT_ONLY modunda GNUBG_SECRET_OVERRIDE test kancasi; normalde .env'den.
+if [ -n "${EMIT_ONLY:-}" ] && [ -n "${GNUBG_SECRET_OVERRIDE:-}" ]; then
+  SECRET="$GNUBG_SECRET_OVERRIDE"
+else
+  SECRET=$(sudo -n grep '^GNUBG_SECRET=' "$ENVF" | head -1 | cut -d= -f2-)
+  SECRET="${SECRET%\"}"; SECRET="${SECRET#\"}"; SECRET="${SECRET%\'}"; SECRET="${SECRET#\'}"
+fi
+[ -n "$SECRET" ] || { echo "ERR: GNUBG_SECRET bos" >&2; exit 1; }
 # supervisor environment= degeri % (string-format) ve " (deger-sonu) ile BOZULUR -> fail-closed.
-case "$SECRET" in *%*|*\"*) echo "ERR: GNUBG_SECRET % veya \" iceriyor -> supervisor environment= bozulur"; exit 1;; esac
-TMPCONF=$(mktemp); chmod 600 "$TMPCONF"   # secret yazilmadan ONCE 600 (temp pencere kapali)
-# LITERAL, ozel-karakter-guvenli substitution (& | \ / dahil): awk ENVIRON (-v escape ETMEZ)
-# + index/substr (sed delimiter + gsub '&' sihri YOK). Secret rotasyonunda sessiz-bozulma onlenir.
-S="$SECRET" awk '{p="__GNUBG_SECRET__"; i=index($0,p); if(i>0){print substr($0,1,i-1) ENVIRON["S"] substr($0,i+length(p))} else print}' "$CONF_SRC" > "$TMPCONF"
+case "$SECRET" in *%*|*\"*) echo "ERR: GNUBG_SECRET % veya \" iceriyor -> supervisor environment= bozulur" >&2; exit 1;; esac
+
+# --- port listesi ---
+MOTOR_BASE="${MOTOR_BASE:-8200}"
+MOTOR_FG_N="${MOTOR_FG_N:-4}"
+MOTOR_BG_N="${MOTOR_BG_N:-12}"
+MOTOR_HEAVY_N="${MOTOR_HEAVY_N:-8}"
+TOTAL=$(( MOTOR_FG_N + MOTOR_BG_N + MOTOR_HEAVY_N ))
+[ "$TOTAL" -gt 0 ] || { echo "ERR: toplam instance sayisi 0" >&2; exit 1; }
+
+# --- conf uret (her port icin bir program blogu) ---
+_gen_conf() {
+  local programs=""
+  local port block
+  for (( i=0; i<TOTAL; i++ )); do
+    port=$(( MOTOR_BASE + i ))
+    programs="${programs:+$programs,}tavlatv-motor-$port"
+  done
+
+  printf '[group:tavlatv-motor]\nprograms=%s\n' "$programs"
+
+  for (( i=0; i<TOTAL; i++ )); do
+    port=$(( MOTOR_BASE + i ))
+    printf '\n[program:tavlatv-motor-%d]\n' "$port"
+    printf 'command=/home/tavla/tavlatv.com/shared/recognition/venv/bin/python /home/tavla/tavlatv.com/shared/tavlatv-motor/service/adapter.py\n'
+    printf 'directory=/home/tavla/tavlatv.com/shared/tavlatv-motor/service\n'
+    # LITERAL secret substitution: awk ENVIRON (safe vs & | \ / special chars)
+    printf 'environment=TAVLATV_MOTOR_PATH="/home/tavla/tavlatv.com/shared/tavlatv-motor/engine",GNUBG_SECRET="__GNUBG_SECRET__",TAVLATV_MOTOR_PORT="%d",PYTHONIOENCODING="utf-8"\n' "$port" \
+      | S="$SECRET" awk '{p="__GNUBG_SECRET__"; i=index($0,p); if(i>0){print substr($0,1,i-1) ENVIRON["S"] substr($0,i+length(p))} else print}'
+    printf 'user=tavla\nautostart=true\nautorestart=true\nstartsecs=3\nstartretries=20\n'
+    printf 'stopsignal=TERM\nstopwaitsecs=15\nredirect_stderr=true\n'
+    printf 'stdout_logfile=/var/log/supervisor/tavlatv-motor-%d.log\n' "$port"
+    printf 'stdout_logfile_maxbytes=10MB\nstdout_logfile_backups=2\n'
+  done
+}
+
+if [ -n "${EMIT_ONLY:-}" ]; then
+  _gen_conf
+  exit 0
+fi
+
+TMPCONF=$(mktemp); chmod 600 "$TMPCONF"
+_gen_conf > "$TMPCONF"
 sudo -n cp "$TMPCONF" /etc/supervisor/conf.d/tavlatv-motor.conf
 sudo -n chmod 600 /etc/supervisor/conf.d/tavlatv-motor.conf
 rm -f "$TMPCONF"
@@ -87,5 +136,5 @@ sudo -n supervisorctl update
 sudo -n supervisorctl restart 'tavlatv-motor:*' 2>/dev/null || sudo -n supervisorctl start 'tavlatv-motor:*'
 sleep 3
 sudo -n supervisorctl status 'tavlatv-motor:*'
-echo -n "health: "; curl -s http://127.0.0.1:8200/health; echo
+echo -n "health: "; curl -s "http://127.0.0.1:${MOTOR_BASE}/health"; echo
 echo "DONE (INERT: gnubg/PHP/site degismedi)"
