@@ -246,6 +246,7 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
   const [confirm, setConfirm] = useState<null | 'join' | 'leave'>(null) // katıl/çık onay dialogu
   const [joinPw, setJoinPw] = useState('') // şifreli turnuvada katılım şifresi (dialog)
   const [pwError, setPwError] = useState(false) // son denemede şifre hatalıydı
+  const [joinError, setJoinError] = useState<string | null>(null) // katılım reddedildi (kayıt kapandı/dolu) -> sunucu mesajı
   const [dqTarget, setDqTarget] = useState<null | { id: number; userId: number; name: string }>(null) // diskalifiye onayı
   const [annText, setAnnText] = useState('') // admin duyuru yazma kutusu
   const [flashAnnId, setFlashAnnId] = useState<number | null>(null) // yeni gelen duyuru -> yanıp söner
@@ -392,7 +393,9 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
   // Swiss eşleşme görüntüleyici: seçili tur (null = en son tur). Kullanıcı seçimi poll'lerde korunur.
   const [swissRoundSel, setSwissRoundSel] = useState<number | null>(null)
   useEffect(() => {
-    if (detailId == null || active?.status !== 'running') return
+    // Açık turnuvada da tik: kayıt son tarihi (register_until) geçince "Katıl" butonu saniyesinde
+    // kilitlensin (sunucu autoStartDue lazy -> status hâlâ 'open' görünse bile). Biten turnuvada durur.
+    if (detailId == null || active?.status === 'finished') return
     const id = window.setInterval(() => setNowTick(Date.now()), 1000)
     return () => window.clearInterval(id)
   }, [detailId, active?.status])
@@ -462,6 +465,7 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
   async function join(id: number, password?: string) {
     mutSeq.current++
     setBusy(true)
+    setJoinError(null)
     try {
       setActive(await joinTournament(id, password))
       refreshList()
@@ -476,9 +480,15 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
         // Sunucu kapisi (premium_only): plan bu arada dustuyse vb. -> uyelik ekrani.
         onRequirePremium?.()
         setConfirm(null)
-      } else {
-        if (e instanceof ApiError && e.status === 401) onRequireLogin?.()
+      } else if (e instanceof ApiError && e.status === 401) {
+        onRequireLogin?.()
         setConfirm(null)
+      } else {
+        // Kayıt kapandı / turnuva doldu / başladı (422) vb.: SESSİZCE kapatma — sunucu mesajını
+        // dialogda göster. Yoksa kullanıcı "coin alındı sandım, dahil olmadım" diye yanılıyordu
+        // (gerçekte coin hiç alınmaz; join debit'ten önce status guard'ında reddedilir).
+        const msg = e instanceof ApiError ? (e.data as { message?: string } | undefined)?.message : null
+        setJoinError(msg || t('tourn.joinFailed'))
       }
     } finally {
       setBusy(false)
@@ -580,13 +590,16 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
     const myPlayer = myId != null ? active.players?.find((p) => p.id === myId) ?? null : null
     const joined = !!myPlayer
     // "Katil" misafire ve Premium olmayan uyeye de GORUNUR; basinca giris/uyelik ekranina yonlenir.
-    const canJoin = active.status === 'open' && !joined
+    // Kayıt son tarihi (register_until = başlangıç saati) geçtiyse sunucu başlatmamış olsa bile (lazy
+    // autoStartDue) katılım KAPALI: aksi halde buton açık kalıp 422 red + "coin alındı sandım" yaşanıyordu.
+    const regClosed = !!active.register_until && new Date(active.register_until).getTime() <= nowTick
+    const canJoin = active.status === 'open' && !joined && !regClosed
     const premiumLocked = !!active.premium_only && !premium
     // TL'li turnuva: entry_fee_try (KURUS) > 0. Katilim kartla/3D (coin yok). fmtTL: kurus -> "250,00 ₺".
     const isTl = (active.entry_fee_try ?? 0) > 0
     const fmtTL = (kurus: number) => `${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`
     const onJoinClick = () =>
-      myId == null ? onRequireLogin?.() : premiumLocked ? onRequirePremium?.() : setConfirm('join')
+      myId == null ? onRequireLogin?.() : premiumLocked ? onRequirePremium?.() : (setJoinError(null), setConfirm('join'))
     // Hero ozet: toplam odul havuzu + katilim doluluk yuzdesi
     const totalPrize = active.prizes && active.prizes.length
       ? active.prizes.reduce((s, pr) => s + (pr.coins || 0), 0) + (active.prize_coins || 0)
@@ -1456,8 +1469,9 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
                       {pwError && <p className="tourn-pw-error">{t('tourn.pwWrong')}</p>}
                     </div>
                   )}
+                  {joinError && <p className="tourn-pw-error">{joinError}</p>}
                   <div className="tourn-confirm-actions">
-                    <Button variant="secondary" onClick={() => { setConfirm(null); setJoinPw(''); setPwError(false) }}>
+                    <Button variant="secondary" onClick={() => { setConfirm(null); setJoinPw(''); setPwError(false); setJoinError(null) }}>
                       {t('reg.cancel')}
                     </Button>
                     <Button

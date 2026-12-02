@@ -1407,6 +1407,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'tourn.payAndJoin': 'Öde ve Katıl',
   'tourn.pwPlaceholder': 'Turnuva şifresi',
   'tourn.pwWrong': 'Turnuva şifresi hatalı.',
+  'tourn.joinFailed': 'Turnuvaya katılınamadı. Kayıt kapanmış ya da turnuva başlamış olabilir. (Coin alınmadı.)',
   'tourn.leaveTitle': 'Kaydı sil?',
   'tourn.leaveDesc': 'Bu turnuvadan kaydını silmek üzeresin. Giriş ücreti cüzdanına iade edilecek.',
   'tourn.disqualify': 'Diskalifiye et',
