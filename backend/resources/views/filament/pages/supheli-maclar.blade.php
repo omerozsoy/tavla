@@ -240,8 +240,8 @@
                                 <span>medyan <b>{{ $pf['median'] }}</b></span>
                                 <span>ort <b>{{ $pf['mean'] }}</b></span>
                                 <span>std <b>{{ $pf['std'] }}</b></span>
-                                <span style="color:#ef4444">● motor&lt;{{ \App\Support\CheatScan::PR_ABSOLUTE }}: <b>{{ $pf['below_engine'] }}</b></span>
-                                <span style="color:#f59e0b">🏆 şampiyon&lt;{{ \App\Support\CheatScan::PR_WORLD_CHAMPION }}: <b>{{ $pf['below_wc'] }}</b></span>
+                                <span class="text-danger-600 dark:text-danger-400">● motor&lt;{{ \App\Support\CheatScan::PR_ABSOLUTE }}: <b>{{ $pf['below_engine'] }}</b></span>
+                                <span class="text-warning-600 dark:text-warning-400">🏆 şampiyon&lt;{{ \App\Support\CheatScan::PR_WORLD_CHAMPION }}: <b>{{ $pf['below_wc'] }}</b></span>
                                 <span style="color:#d946ef">🟣 hamle(checker) medyanı <b>{{ $pf['checker_median'] }}</b> · &lt;{{ \App\Support\CheatScan::CHK_PR_ABSOLUTE }}: <b>{{ $pf['checker_below'] }}</b></span>
                             </div>
                             {{-- KARŞILAŞTIRMA GRAFİĞİ (en anlaşılır): oyuncunun hamle hatası (PR) referanslarla
