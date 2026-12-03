@@ -1,7 +1,7 @@
 // React'i derleyip Laravel'in public/ klasorune kopyalar (tek-domain deploy).
 // Laravel'in index.php ve .htaccess dosyalarina DOKUNMAZ.
 // Kullanim: node scripts/prepare-deploy.mjs
-import { cpSync, existsSync, rmSync, readdirSync, statSync } from 'node:fs'
+import { cpSync, existsSync, rmSync, readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 
 // rolldown-vite .vite cache'i bazen DEGISEN kaynak modulu stale servis ediyor -> commit'lenen
@@ -68,27 +68,26 @@ for (const item of [
 // git'e commit'li -> clone/CI sisiyordu). dist/assets = BU build'in TAM seti (emptyOutDir ile temiz).
 // backend/public'te olup dist'te OLMAYAN = orphan. KRITIK: content-hash + additive'de degismeyen
 // bir chunk HALA referansli olabilir -> ONLY dist'te-yok olani aday al (dist'tekine ASLA dokunma).
-// Yas sinyali = GIT AUTHOR ZAMANI (%at). mtime DEGIL (git checkout tum dosyalara guncel mtime
-// verir -> hep "yeni"). committer-time (%ct) de DEGIL: rebase onu bugune resetler -> tum chunk'lar
-// yanlis "yeni" gorunur, hic budanmaz. author-date rebase'de KORUNUR = gercek build zamani.
-// Grace penceresi: o tarihten once sekmesi acik kullanici hala eski lazy-chunk'i ister; daha
-// eskisi silinince self-heal reload (index.html) ile kurtulur.
-// 7 gun: bu repo cok sik deploy ediyor (~hafta icinde yuzlerce chunk) -> daha uzun grace boyutu
-// hic sinirlamaz. Ana chunk eski-sekmede zaten bellekte (reload gerekmez); yalniz >7gun acik
-// sekmenin yeni bir lazy-rotaya gitmesi (nadir) self-heal reload ile kurtulur.
+// Yas sinyali = ORPHAN DAMGASI (manifest). Bir chunk bu build'in current setinden ILK kez
+// cikinca "o an" damgalanir; budama DAMGA yasina gore = "current'tan cikistan 7 gun" (= sekmenin
+// o chunk'a referans vermeyi birakmasindan sonraki gercek pencere). Eski yontem git-author zamaniydi:
+// o "ILK deploy'dan 7 gun" demekti -> uzun sure stabil kalip sonra degisen bir chunk, onu yeni
+// yuklemis sekmeye ~0 grace biraktirabiliyordu. (Backstop yine ErrorBoundary chunk self-heal reload;
+// grace yalniz flash SIKLIGINI dusurur.) mtime guvenilmez (cpSync/git-checkout sifirlar), committer
+// -time rebase'de resetlenir -> kalici manifest tek dogru sinyal.
+// Manifest backend/public icinde -> mevcut `git add backend/public` ile commit'lenir, sonraki deploy
+// (baska makine/CI) ayni damgalari gorur. Icerik = {"assets/Foo-hash.js": orphanUnixSec}; zararsiz
+// (dosya adlari zaten public). Prune dongusu yalniz assets/+models/ tarar -> manifest'in kendisi
+// (ust-dizin dotfile) taranmaz. ILK CALISMADA manifest yok -> tum mevcut orphan'lar SIMDI damgalanir
+// (hicbiri bu deploy'da silinmez; taze 7-gun kirasi) = guvenli gecis.
 const GRACE_DAYS = 7
-const cutoffSec = Date.now() / 1000 - GRACE_DAYS * 86_400
-console.log(`3) eski orphan asset'ler budaniyor (dist'te yok + git-author >${GRACE_DAYS}gun)…`)
-// Tek git log gecisi: her yol -> onu EN SON ekleyen commit'in author unix zamani.
-const lastCommit = {}
-try {
-  const log = execSync('git log --format=%at --name-only -- backend/public/assets backend/public/models', { encoding: 'utf8', maxBuffer: 1 << 28 })
-  let t = 0
-  for (const line of log.split('\n')) {
-    if (/^\d+$/.test(line)) { t = +line; continue }
-    if (line && lastCommit[line] === undefined) lastCommit[line] = t // ilk gorulen = en yeni commit
-  }
-} catch { /* git yoksa budama yapma (guvenli taraf) */ }
+const nowSec = Math.floor(Date.now() / 1000)
+const cutoffSec = nowSec - GRACE_DAYS * 86_400
+const MANIFEST = `${dest}/.deploy-orphans.json`
+console.log(`3) orphan asset'ler budaniyor (dist'te yok + orphan-damgasi >${GRACE_DAYS}gun)…`)
+let orphanAt = {}
+try { orphanAt = JSON.parse(readFileSync(MANIFEST, 'utf8')) } catch { /* ilk kez / bozuk -> bos */ }
+const nextOrphanAt = {} // yalniz HALA-orphan (silinmeyen) girdiler tasinir -> manifest sinirsiz buyumez
 for (const dir of ['assets', 'models']) {
   const liveDir = `${dest}/${dir}`
   if (!existsSync(liveDir)) continue
@@ -96,19 +95,23 @@ for (const dir of ['assets', 'models']) {
   let pruned = 0
   let bytes = 0
   for (const name of readdirSync(liveDir)) {
-    if (current.has(name)) continue // bu build'in cikti seti -> KORU
-    const rel = `${dest}/${dir}/${name}`
-    const committed = lastCommit[rel.replace(/\\/g, '/')]
-    if (committed === undefined || committed > cutoffSec) continue // commit'siz ya da grace icinde -> KORU
+    if (current.has(name)) continue // bu build'in cikti seti -> KORU + damgayi dusur (orphan degil)
+    const rel = `${dir}/${name}`
     const p = `${liveDir}/${name}`
     const st = statSync(p)
     if (!st.isFile()) continue
-    bytes += st.size
-    rmSync(p, { force: true })
-    pruned++
+    const since = orphanAt[rel] ?? nowSec // ilk kez orphan goruldu -> SIMDI damgala (bu deploy'da SILME)
+    if (since < cutoffSec) { // damga >7gun once -> gercekten bayat, SIL
+      bytes += st.size
+      rmSync(p, { force: true })
+      pruned++
+    } else {
+      nextOrphanAt[rel] = since // hala grace icinde -> damgayi koru
+    }
   }
   if (pruned) console.log(`   budandi ${dir}/: ${pruned} orphan, ${(bytes / 1_048_576).toFixed(0)}MB geri kazanildi`)
 }
+writeFileSync(MANIFEST, JSON.stringify(nextOrphanAt))
 
 console.log('✓ Hazir. backend/ klasorunu Plesk\'e yukleyip document root = backend/public yap.')
 
