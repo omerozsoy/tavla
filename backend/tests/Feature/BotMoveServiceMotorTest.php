@@ -72,8 +72,8 @@ class BotMoveServiceMotorTest extends TestCase
 
         $chosen = $this->service()->chooseSteps($this->state(), $this->sm(), 10);
 
-        // Motor hint'ini kullandı: moveB seçildi
-        $this->assertNotEmpty($chosen);
+        // Motor hint'ini kullandı: moveB seçildi (ilk hint)
+        $this->assertSame($this->moveB, $chosen);
 
         // Motor çağrıldı, gnubg çağrılmadı
         Http::assertSent(fn ($r) => str_contains($r->url(), '8200/analyze'));
@@ -99,11 +99,12 @@ class BotMoveServiceMotorTest extends TestCase
             ]]]),
         ]);
 
-        $this->expectException(BotUnavailableException::class);
-
-        $this->service()->chooseSteps($this->state(), $this->sm(), 10);
-        // assertNotSent: PHPUnit hatches exception before this line; gnubg not hit is covered by
-        // Http::fake default-500 on 8092 combined with motor-only path returning null.
+        try {
+            $this->service()->chooseSteps($this->state(), $this->sm(), 10);
+            $this->fail('BotUnavailableException beklendi');
+        } catch (BotUnavailableException) {
+            Http::assertNotSent(fn ($r) => str_contains($r->url(), '8092/analyze'));
+        }
     }
 
     /**
@@ -127,7 +128,7 @@ class BotMoveServiceMotorTest extends TestCase
 
         $chosen = $this->service()->chooseSteps($this->state(), $this->sm(), 10);
 
-        $this->assertNotEmpty($chosen);
+        $this->assertSame($this->moveB, $chosen);
 
         Http::assertSent(fn ($r) => str_contains($r->url(), '8092/analyze'));
         Http::assertNotSent(fn ($r) => str_contains($r->url(), '8200/analyze'));
