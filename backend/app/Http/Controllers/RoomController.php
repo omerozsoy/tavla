@@ -4866,7 +4866,7 @@ class RoomController extends Controller
                 try {
                     $decision = app(BotMoveService::class)->chooseCube(
                         is_array($room->server_state) ? $room->server_state : [], $sm, 'respond',
-                        (int) ($room->bot_level ?? 10)
+                        (int) ($room->bot_level ?? 10), $room->p1_user_id
                     );
                 } catch (\Throwable $e) {
                     $decision = 'take';
@@ -5413,7 +5413,7 @@ class RoomController extends Controller
                 if (empty($state['dice']) && $this->cubeAvailability($room, 'black')['allowed']) {
                     $cubeDecision = 'no-double';
                     try {
-                        $cubeDecision = $bot->chooseCube($state, $sm, 'offer', (int) ($room->bot_level ?? 10));
+                        $cubeDecision = $bot->chooseCube($state, $sm, 'offer', (int) ($room->bot_level ?? 10), $room->p1_user_id);
                     } catch (\Throwable $e) {
                         $cubeDecision = 'no-double';
                     }
@@ -5454,7 +5454,7 @@ class RoomController extends Controller
 
                 // gnubg ile tam-tur seç (boş = pas/dance). Karar üretilemezse fırlatır -> rollback.
                 $level = (int) ($room->bot_level ?? 10);
-                $steps = $bot->chooseSteps($state, $sm, $level);
+                $steps = $bot->chooseSteps($state, $sm, $level, $room->p1_user_id);
 
                 // Botun seçimini de validator DOĞRULAR (bot bile "istemci" gibi denetlenir).
                 $result = $validator->validate($state, array_values($steps));

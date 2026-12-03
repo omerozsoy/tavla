@@ -300,21 +300,21 @@ class GnuBgClient
     }
 
     /**
-     * BOT ANALİZİ — motor_bot bayrağına göre yönlendir.
-     * Kapalı  → analyze() ile aynı yol (gnubg ön plan + arka plan fallback).
-     * Açık    → YALNIZ motor foreground havuzu; havuz down → null (gnubg'ye ASLA düşmez).
-     * BotMoveService (Faz-6 Task 2) bu metodu çağırır.
+     * BOT ANALİZİ — saf bool router (config okuması BotMoveService::useMotor'da).
+     * $useMotor=false → analyze() ile aynı yol (gnubg ön plan + arka plan fallback).
+     * $useMotor=true  → YALNIZ motor foreground havuzu; havuz down → null (gnubg'ye ASLA düşmez).
+     * BotMoveService (Faz-6 Task 2/3) bu metodu çağırır.
      */
-    public function analyzeBot(array $position): ?array
+    public function analyzeBot(array $position, bool $useMotor): ?array
     {
-        if (! config('gnubg.motor_bot')) {
+        if (! $useMotor) {
             return $this->analyze($position);
         }
 
         // Motor-only: yalnız foreground havuzu (ön plan), arka plan/gnubg fallback YOK.
         $fg = $this->motorForegroundBases();
         if ($fg === []) {
-            Log::warning('bot.motor-no-bases', ['msg' => 'motor_bot=true ama motor_url/backup boş']);
+            Log::warning('bot.motor-no-bases', ['msg' => 'motor_bot aktif ama motor_url/backup boş']);
 
             return null;
         }

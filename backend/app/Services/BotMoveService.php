@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\User;
 use App\Services\GnuBg\GnuBgClient;
 
 /**
@@ -34,17 +35,35 @@ class BotMoveService
     ) {}
 
     /**
+     * motor_bot bayrağı + insan oyuncusuna göre motoru kullan/kullanma.
+     * 'off'   → false (her zaman gnubg).
+     * 'all'   → true  (her zaman motor).
+     * 'admin' → yalnız insanı is_admin=true olan maçlar motora gider.
+     */
+    private function useMotor(?int $humanUserId): bool
+    {
+        return match (config('gnubg.motor_bot', 'off')) {
+            'all'   => true,
+            'admin' => (bool) ($humanUserId && User::whereKey($humanUserId)->where('is_admin', true)->exists()),
+            default => false,
+        };
+    }
+
+    /**
      * Botun ($state['turn']) SIRASI için oynanacak tam-tur adımlarını seç.
      *
-     * @param  array  $state  authoritative server_state (zar DOLU)
-     * @param  array  $sm     server_match (target/score/cube)
-     * @param  int    $level  bot zorluk 1-10
+     * @param  array    $state        authoritative server_state (zar DOLU)
+     * @param  array    $sm           server_match (target/score/cube)
+     * @param  int      $level        bot zorluk 1-10
+     * @param  int|null $humanUserId  insan oyuncunun user ID'si (p1_user_id); null = turnuva / bilinmiyor
      * @return array  Step[]  (boş dizi = pas / dance)
      *
      * @throws BotUnavailableException gnubg/validator karar üretemezse (duraklat)
      */
-    public function chooseSteps(array $state, array $sm, int $level): array
+    public function chooseSteps(array $state, array $sm, int $level, ?int $humanUserId = null): array
     {
+        $useMotor = $this->useMotor($humanUserId);
+
         // 1) Yasal tam-tur adayları (TS motoru = tek gerçek). Bunlar DOĞRU `die`'li adımlar taşır.
         $legal = $this->validator->legalMoves($state);
         if ($legal === null) {
@@ -71,9 +90,9 @@ class BotMoveService
             $byBoard[$this->boardAfter($state, $steps)] = $steps;
         }
 
-        // 2) gnubg konumu analiz eder, adayları equity-azalan sıralar. Her adayda notasyondan
+        // 2) gnubg/motor konumu analiz eder, adayları equity-azalan sıralar. Her adayda notasyondan
         //    türetilmiş `steps` (from/to; die=0) bulunur (python /analyze eki).
-        $analysis = $this->gnubg->analyzeBot($this->positionFor($state, $sm, $level));
+        $analysis = $this->gnubg->analyzeBot($this->positionFor($state, $sm, $level), $useMotor);
         $cands = is_array($analysis) ? ($analysis['result']['hint'] ?? null) : null;
         if (! is_array($cands) || count($cands) === 0) {
             // gnubg yok/boş -> KARAR YOK. Direktif: gnubg tek otorite -> duraklat (zayıf fallback YOK).
@@ -100,7 +119,7 @@ class BotMoveService
             // edge-case'i). GÜVENLİ ÇÖZÜM (kullanıcı direktifi): ASLA körlemesine ilk yasalı oynama.
             // Son çare -> her YASAL hamleyi gnubg ile skorla, EN İYİ yasalı seç (hâlâ gnubg-otoriter).
             // O da başarısızsa -> BotUnavailable (maç duraklar; çağıran 503 + retry). legal[0] KALDIRILDI.
-            $best = $this->bestLegalByGnubg($state, $sm, $level, $legal);
+            $best = $this->bestLegalByGnubg($state, $sm, $level, $legal, $useMotor);
             \Illuminate\Support\Facades\Log::warning('bot.gnubg-no-match', [
                 'legal' => count($legal),
                 'cands' => count($cands),
@@ -145,7 +164,7 @@ class BotMoveService
      * rakip için en DÜŞÜK equity = bizim için en iyi hamle (sıfır-toplam). Zar yoksa (imkânsız burada)
      * atlanır. N genelde < 20 -> sınırlı sayıda hızlı analiz.
      */
-    private function bestLegalByGnubg(array $state, array $sm, int $level, array $legal): ?array
+    private function bestLegalByGnubg(array $state, array $sm, int $level, array $legal, bool $useMotor): ?array
     {
         $turn = ($state['turn'] ?? 'white') === 'black' ? 'black' : 'white';
         $opp = $turn === 'white' ? 'black' : 'white';
@@ -159,7 +178,7 @@ class BotMoveService
             $after = $this->applyStepsToState($state, $steps);
             $after['turn'] = $opp;      // hamleden sonra rakip sırada
             $after['dice'] = [];        // zarsız -> pozisyon değerlendirmesi (cube result + evaluate)
-            $res = $this->gnubg->analyzeBot($this->cubePositionFor($after, $sm, $level));
+            $res = $this->gnubg->analyzeBot($this->cubePositionFor($after, $sm, $level), $useMotor);
             $eq = $this->equityFromEvaluate($res);
             if ($eq === null) {
                 continue;
@@ -242,11 +261,12 @@ class BotMoveService
      * 'proper' önerisini kullanır; yoksa equity fallback. gnubg erişilemezse GÜVENLİ varsayılan
      * (respond->take: asla takılmaz/puan hediye etmez; offer->no-double: gereksiz katlamaz).
      */
-    public function chooseCube(array $state, array $sm, string $mode, int $level = 10): string
+    public function chooseCube(array $state, array $sm, string $mode, int $level = 10, ?int $humanUserId = null): string
     {
+        $useMotor = $this->useMotor($humanUserId);
         $fallback = $mode === 'respond' ? 'take' : 'no-double';
         try {
-            $res = $this->gnubg->analyzeBot($this->cubePositionFor($state, $sm, $level));
+            $res = $this->gnubg->analyzeBot($this->cubePositionFor($state, $sm, $level), $useMotor);
         } catch (\Throwable $e) {
             return $fallback;
         }

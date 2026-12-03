@@ -540,7 +540,7 @@ class TourneyBots extends Command
         }
 
         // Zar atildi: tam turu sec ve oyna (bos = oynanacak hamle yok, pas)
-        $steps = $engine->chooseSteps($state, $sm, $level);
+        $steps = $engine->chooseSteps($state, $sm, $level, null); // turnuva: insan ID'si yok
         // IZLENEBILIRLIK: hamleyi ONCE 'live' onizleme olarak POST et + kisa reveal, SONRA commit.
         // Boylece izleyiciler (spectate) adimlari INSAN oynuyormus gibi tek tek animasyonla gorur
         // (Spectate rv.live'i turn == board.turn iken oynatir; bot kendi turunda POST ettigi icin
