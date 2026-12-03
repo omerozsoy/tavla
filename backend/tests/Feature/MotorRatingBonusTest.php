@@ -68,7 +68,7 @@ class MotorRatingBonusTest extends TestCase
      */
     public function test_bonus_uses_motor_pr_when_flag_on(): void
     {
-        config(['gnubg.motor_rating' => true]);
+        config(['gnubg.motor_rating' => 'admin']);
 
         $w = $this->user('mw1', 1520);
         $l = $this->user('ml1', 1480);
@@ -90,7 +90,7 @@ class MotorRatingBonusTest extends TestCase
      */
     public function test_bonus_uses_gnubg_pr_when_flag_off(): void
     {
-        config(['gnubg.motor_rating' => false]);
+        config(['gnubg.motor_rating' => 'off']);
 
         $w = $this->user('mw2', 1520);
         $l = $this->user('ml2', 1480);
@@ -108,26 +108,26 @@ class MotorRatingBonusTest extends TestCase
     }
 
     /**
-     * Bayrak ON + winner motor_pr NULL → readiness check döner → pr_rating_bonus NULL kalır (0 DEĞİL).
-     * "Değerlendirilmedi, motor_pr bekleniyor."
+     * Bayrak ON + winner motor_pr NULL → COALESCE gnubg_pr'a düşer, bonus yazılır.
+     * (Non-admin maç: motor_pr yok ama gnubg_pr var → ×2 bonus KESILMEZ.)
+     * Önceki davranış (NULL bekleme) COALESCE ile değişti: gnubg fallback var.
      */
-    public function test_no_bonus_when_motor_pr_null_under_flag(): void
+    public function test_coalesce_to_gnubg_when_motor_pr_null_under_flag(): void
     {
-        config(['gnubg.motor_rating' => true]);
+        config(['gnubg.motor_rating' => 'admin']);
 
         $w = $this->user('mw3', 1520);
         $l = $this->user('ml3', 1480);
         [$wid] = $this->room('MR3', $w, $l, 20,
-            winnerGnubg: 2.0, loserGnubg: 5.0,  // gnubg dolu (flag on'da kullanılmıyor)
-            winnerMotor: null, loserMotor: 5.0,  // winner motor_pr NULL → hazır değil
+            winnerGnubg: 2.0, loserGnubg: 5.0,  // gnubg dolu → COALESCE fallback
+            winnerMotor: null, loserMotor: null,  // motor_pr NULL → gnubg'ye düşer
         );
 
         PrRatingBonus::apply('MR3');
 
-        // NULL: değerlendirilmedi, motor_pr bekleniyor (0 ile karıştırılmamalı)
-        $this->assertNull(MatchResult::find($wid)->pr_rating_bonus);
-        // Canlı rating dokunulmadı
-        $this->assertSame(1520, (int) $w->fresh()->rating);
+        // COALESCE: motor_pr NULL → gnubg_pr 2<5 → eligible → bonus YAZILDI (kesilmedi)
+        $this->assertSame(20, (int) MatchResult::find($wid)->pr_rating_bonus);
+        $this->assertSame(1540, (int) $w->fresh()->rating);
     }
 
     /**
@@ -137,7 +137,7 @@ class MotorRatingBonusTest extends TestCase
      */
     public function test_second_apply_after_claim_does_not_double_apply(): void
     {
-        config(['gnubg.motor_rating' => true]);
+        config(['gnubg.motor_rating' => 'admin']);
 
         $w = $this->user('mw5', 1520);
         $l = $this->user('ml5', 1480);
@@ -166,7 +166,7 @@ class MotorRatingBonusTest extends TestCase
      */
     public function test_haslater_guard_under_flag(): void
     {
-        config(['gnubg.motor_rating' => true]);
+        config(['gnubg.motor_rating' => 'admin']);
 
         $w = $this->user('mw4', 1510); // zincir sonu: sonraki maçtan gelen değer
         $l = $this->user('ml4', 1480);

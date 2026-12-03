@@ -25,8 +25,10 @@ class PrRatingBonus
             return;
         }
         try {
-            // Bayrak açıkken motor_pr'ı, kapalıyken gnubg_pr'ı kaynak olarak kullan.
-            $prCol = config('gnubg.motor_rating') ? 'motor_pr' : 'gnubg_pr';
+            // motor_rating string config: 'off' = gnubg_pr kaynak; diğeri = COALESCE(motor_pr, gnubg_pr).
+            $motorRating = config('gnubg.motor_rating', 'off') !== 'off';
+            // COALESCE: motor_rating açık + motor_pr dolu → motor_pr; motor_pr NULL → gnubg_pr (non-admin fallback).
+            $prOf = fn ($r) => $motorRating ? ($r->motor_pr ?? $r->gnubg_pr) : $r->gnubg_pr;
 
             // Yalnız iki-hesaplı online maç (pvb/misafir/tek satır -> rakip PR'ı adil kıyaslanamaz: ödül yok).
             $rows = MatchResult::where('room_code', $roomCode)
@@ -43,13 +45,13 @@ class PrRatingBonus
             if ($winner->pr_rating_bonus !== null) {
                 return; // zaten değerlendirildi (idempotent)
             }
-            if ($winner->{$prCol} === null || $loser->{$prCol} === null) {
+            if ($prOf($winner) === null || $prOf($loser) === null) {
                 return; // iki PR da hazır değil -> sonraki Snowie/motor denemesini bekle
             }
 
             $eligible = (bool) $winner->rated
                 && (int) $winner->delta > 0
-                && (float) $winner->{$prCol} < (float) $loser->{$prCol};
+                && (float) $prOf($winner) < (float) $prOf($loser);
 
             $bonus = $eligible ? (int) $winner->delta : 0;
 
@@ -94,8 +96,8 @@ class PrRatingBonus
                 Log::info('PR rating bonus verildi (x2)', [
                     'room' => $roomCode, 'user' => $winner->user_id, 'bonus' => $bonus,
                     'live_applied' => ! $hasLater,
-                    'pr_col' => $prCol,
-                    'winner_pr' => $winner->{$prCol}, 'loser_pr' => $loser->{$prCol},
+                    'motor_rating' => config('gnubg.motor_rating', 'off'),
+                    'winner_pr' => $prOf($winner), 'loser_pr' => $prOf($loser),
                 ]);
             }
             // $eligible=false: claim zaten pr_rating_bonus=0 yazdı; başka yapacak şey yok.
