@@ -114,6 +114,11 @@ class MotorShadowPrJob implements ShouldQueue
                     $upd['motor_review_at'] = now();
                 }
 
+                // Faz-5a Task 1: havuzlanmış karar sayısı (kariyer PR backfill için, Faz-5b tüketir).
+                if (Schema::hasColumn('match_results', 'motor_pr_decisions')) {
+                    $upd['motor_pr_decisions'] = $self['decisions'] ?? null;
+                }
+
                 MatchResult::where('id', $row->id)->update($upd);
             }
             Log::info('motor-shadow PR yazildi', ['id' => $mr->id, 'room' => $mr->room_code]);
