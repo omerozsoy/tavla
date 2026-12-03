@@ -82,10 +82,13 @@ return [
     'motor_authoritative' => env('GNUBG_MOTOR_AUTHORITATIVE', 'off'),
 
     // --- MOTOR RATING (Faz 5a) ---------------------------------------------------------------
-    // true → PrRatingBonus ×2 ödülü gnubg_pr yerine motor_pr'ı okur; MotorShadowPrJob motor_pr
-    // yazıldıktan sonra bonus değerlendirmesini tetikler. ÖNKOŞUL: motor_shadow=true +
-    // motor_shadow_admin_only=false (motor_pr birikmelidir). Geri al: false (bir sonraki
-    // değerlendirme gnubg_pr'a döner; var olan pr_rating_bonus'lar idempotency ile korunur).
+    // 'off'   → eski davranış: PrRatingBonus ×2 ödülü yalnız gnubg_pr'ı okur.
+    // 'admin' → motor_pr dolu ise COALESCE(motor_pr, gnubg_pr) kaynak olur; motor_pr NULL ise
+    //           gnubg_pr'a düşer (non-admin fallback — ×2 ödülü KESİLMEZ).
+    // 'all'   → COALESCE her maç için etkin (Faz-5b).
+    // ÖNKOŞUL: motor_shadow=true + motor_shadow_admin_only=false (motor_pr birikmelidir).
+    // Geri al: 'off' → bir sonraki değerlendirme gnubg_pr'a döner; var olan pr_rating_bonus'lar
+    //          idempotency ile korunur.
     'motor_rating' => env('GNUBG_MOTOR_RATING', 'off'),
 
     // --- MOTOR CAREER (Faz 5b) ---------------------------------------------------------------
@@ -94,7 +97,7 @@ return [
     // maçlar career/rank hesabından DIŞLANIR (whereNotNull). ÖNKOŞUL: motor_shadow_admin_only=false
     // ve backfill tamamlanmış (motor_pr dolu olmayan maçlar rank'ı bozar; diff komutu ile doğrula).
     // Geri al: false → bir sonraki recalc gnubg kaynaklarına döner; rank hemen düzelir.
-    'motor_career' => env('GNUBG_MOTOR_CAREER', 'off'),
+    'motor_career' => (bool) env('GNUBG_MOTOR_CAREER', false),
 
     // --- MOTOR SHADOW (Faz 3) ----------------------------------------------------------------
     // Yeni TavlaTV motorunun PR'ını gnubg ile paralel (shadow) hesapla; gösterilen PR DEĞIŞMEZ.

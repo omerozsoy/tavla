@@ -9,10 +9,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Task 1 TDD: motor_rating string config + COALESCE(motor_pr, gnubg_pr) in PrRatingBonus.
+ * Task 1 TDD: motor_rating string config + PrRatingBonus'ta COALESCE(motor_pr, gnubg_pr).
  *
- * Critical invariant: motor_rating='admin' + motor_pr NULL (non-admin row) → falls back to
- * gnubg_pr and bonus is STILL written (non-admins' ×2 bonus must NOT be cut).
+ * Kritik değişmez: motor_rating='admin' + motor_pr NULL (non-admin satır) → gnubg_pr'a düşer
+ * ve bonus YAZILIR (non-admin oyuncuların ×2 ödülü KESİLMEMELİ).
  */
 class MotorRatingCoalesceTest extends TestCase
 {
@@ -60,9 +60,10 @@ class MotorRatingCoalesceTest extends TestCase
     }
 
     /**
-     * motor_rating='off' → gnubg_pr is source even when motor_pr is populated.
-     * winner gnubg_pr=3 < loser gnubg_pr=5 → eligible (gnubg-based).
-     * motor_pr values are opposite (winner=1 < loser=9) but ignored under 'off'.
+     * motor_rating='off' → kaynak gnubg_pr; motor_pr dolu olsa da yok sayılır.
+     * gnubg: winner=3 < loser=5 → uygun (bonus yazılır).
+     * motor: winner=9 > loser=1 → motor kaynağı olsaydı UYGUN DEĞİLDİ (bonus YOK).
+     * Ayırt edici senaryo: iki kaynak ZIT sonuç verir → 'off' hangi kaynağı kullandığını kanıtlar.
      */
     public function test_off_uses_gnubg_pr(): void
     {
@@ -71,13 +72,13 @@ class MotorRatingCoalesceTest extends TestCase
         $w = $this->user('cw1', 1520);
         $l = $this->user('cl1', 1480);
         [$wid] = $this->room('CR1', $w, $l, 20,
-            winnerGnubg: 3.0, loserGnubg: 5.0,   // gnubg: winner better → eligible
-            winnerMotor: 1.0, loserMotor: 9.0,    // motor also eligible, but ignored under 'off'
+            winnerGnubg: 3.0, loserGnubg: 5.0,   // gnubg: winner DAHA İYİ → uygun
+            winnerMotor: 9.0, loserMotor: 1.0,    // motor: winner DAHA KÖTÜ → uygun DEĞİL
         );
 
         PrRatingBonus::apply('CR1');
 
-        // gnubg source: 3<5 → eligible → bonus=20
+        // gnubg kaynağı: 3<5 → uygun → bonus=20 (motor kaynağı olsaydı 9>1 → uygun değil → 0 olurdu)
         $this->assertSame(20, (int) MatchResult::find($wid)->pr_rating_bonus);
         $this->assertSame(1540, (int) $w->fresh()->rating);
     }
