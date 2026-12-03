@@ -35,8 +35,10 @@ class RankProgress
 
         if ($motorCareer) {
             // COALESCE per-match: motor_pr where present, gnubg_pr otherwise.
+            // Guard: exclude rows where COALESCE is NULL (review-only with both null) — mirrors recalc Σ-guard.
             $rows = app(CareerPrService::class)->eligibleMatches($user->id)
                 ->whereNotNull('match_length')
+                ->whereRaw('COALESCE(motor_pr, gnubg_pr) IS NOT NULL')
                 ->selectRaw(
                     'match_length, '
                     .'COALESCE(motor_pr, gnubg_pr) as _pr, '

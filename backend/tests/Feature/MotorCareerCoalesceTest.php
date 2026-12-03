@@ -62,6 +62,36 @@ class MotorCareerCoalesceTest extends TestCase
         return $mr;
     }
 
+    /**
+     * Create a review-only row: gnubg_pr=NULL, pr_equity_lost SET (eligible via OR).
+     * This row is eligible via eligibleMatches() off-path OR condition but gnubg_pr is NULL.
+     */
+    private function mrReviewOnly(User $u, float $equityLost, int $dec = 20): MatchResult
+    {
+        $mr = MatchResult::create([
+            'user_id'         => $u->id,
+            'won'             => true,
+            'opponent_rating' => 1500,
+            'rating_before'   => 1500,
+            'rating_after'    => 1500,
+            'delta'           => 0,
+            'match_length'    => 5,
+            'match_type'      => 'match',
+            'pr'              => null,
+            'room_code'       => 'RC'.(++$this->room),
+            'pr_equity_lost'  => $equityLost,
+            'pr_decisions'    => $dec,
+        ]);
+        // gnubg_pr=NULL, motor_pr=NULL — review-only row eligible via pr_equity_lost
+        $mr->forceFill([
+            'gnubg_pr'           => null,
+            'motor_pr'           => null,
+            'motor_pr_decisions' => null,
+        ])->save();
+
+        return $mr;
+    }
+
     // ── Test 1: off → gnubg career (regression) ──────────────────────────────
     public function test_off_career_uses_gnubg(): void
     {
@@ -124,5 +154,60 @@ class MotorCareerCoalesceTest extends TestCase
         $this->assertEqualsWithDelta($windowOff, $windowAdmin, 0.0001,
             'Non-admin invariant: window_pr with admin=COALESCE must equal off=gnubg when motor_pr is always null');
         $this->assertEqualsWithDelta(5.0, $careerOff, 0.001);
+    }
+
+    // ── Test 4 (REGRESSION — off path dilution): review-only row (gnubg_pr=NULL, pr_equity_lost SET)
+    // must be EXCLUDED from the Σ-sum on the off path.
+    // Row A: gnubg_pr=4.0, pr_decisions=20 → should be the ONLY row in SUM.
+    // Row B: gnubg_pr=NULL, pr_equity_lost set, pr_decisions=20 → eligible via OR but gnubg_pr IS NULL.
+    // Expected: career_pr == 4.0, matches == 1 (not 2).
+    // Without the guard: career_pr = SUM(NULL*20 + 4*20)/SUM(20+20) = 80/40 = 2.0 (DILUTED).
+    public function test_off_review_only_row_excluded_from_sum(): void
+    {
+        config(['gnubg.motor_career' => 'off']);
+
+        $u = $this->user();
+        $this->mr($u, gnubg: 4.0, motor: null, dec: 20);                  // Row A: gnubg_pr=4.0
+        $this->mrReviewOnly($u, equityLost: 4.0 * 20 / CareerPrService::SCALE, dec: 20); // Row B: gnubg_pr=NULL
+
+        app(CareerPrService::class)->recalc($u->refresh());
+        $fresh = $u->fresh();
+
+        $this->assertEqualsWithDelta(4.0, (float) $fresh->career_pr, 0.001,
+            'off: review-only row (gnubg_pr=NULL) must be excluded from SUM — career_pr must be 4.0 not 2.0');
+        $this->assertSame(1, (int) $fresh->career_pr_matches,
+            'off: only 1 match (the gnubg one) should count');
+        $this->assertEqualsWithDelta(4.0, (float) RankProgress::forUser($u)['window_pr'], 0.001,
+            'RankProgress off path must also exclude gnubg_pr=NULL rows');
+    }
+
+    // ── Test 5 (REGRESSION — admin path desync): admin + zero motor_pr user + review-only row.
+    // Row A: gnubg_pr=4.0, motor_pr=NULL, pr_decisions=20 → COALESCE=4.0.
+    // Row B: gnubg_pr=NULL, motor_pr=NULL, pr_equity_lost set → COALESCE IS NULL → must be excluded.
+    // Expected: career_pr == 4.0 (admin == off; no desync).
+    public function test_admin_review_only_row_excluded_from_sum(): void
+    {
+        $u = $this->user();
+        $this->mr($u, gnubg: 4.0, motor: null, dec: 20);                  // Row A: COALESCE=gnubg=4.0
+        $this->mrReviewOnly($u, equityLost: 4.0 * 20 / CareerPrService::SCALE, dec: 20); // Row B: COALESCE IS NULL
+
+        config(['gnubg.motor_career' => 'off']);
+        app(CareerPrService::class)->recalc($u->refresh());
+        $careerOff = (float) $u->fresh()->career_pr;
+        $matchesOff = (int) $u->fresh()->career_pr_matches;
+
+        config(['gnubg.motor_career' => 'admin']);
+        app(CareerPrService::class)->recalc($u->refresh());
+        $careerAdmin = (float) $u->fresh()->career_pr;
+        $matchesAdmin = (int) $u->fresh()->career_pr_matches;
+
+        $this->assertEqualsWithDelta(4.0, $careerOff, 0.001,
+            'off: review-only row excluded → career_pr=4.0');
+        $this->assertEqualsWithDelta(4.0, $careerAdmin, 0.001,
+            'admin: COALESCE IS NULL row excluded → career_pr=4.0 (no desync with off)');
+        $this->assertSame($matchesOff, $matchesAdmin,
+            'match count must be identical for off vs admin when motor_pr is always null');
+        $this->assertEqualsWithDelta(4.0, (float) RankProgress::forUser($u)['window_pr'], 0.001,
+            'RankProgress admin path must also exclude COALESCE-null rows');
     }
 }

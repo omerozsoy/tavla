@@ -80,7 +80,19 @@ class CareerPrService
             $decExpr = 'pr_decisions';
         }
 
-        $agg = $this->eligibleMatches($user->id)
+        // Σ-guard: eligibleMatches uses an OR (pr_equity_lost OR gnubg_pr) on the off path,
+        // so review-only rows (gnubg_pr=NULL, pr_equity_lost SET) pass the eligibility gate
+        // but their gnubg_pr is NULL → SUM(NULL*dec)=0 inflates denominator, diluting career_pr.
+        // Restore the guard so only rows whose ACTIVE PR source is non-null enter the sum.
+        // ponytail: whereRaw vs ->whereNotNull — both are 1 clause; whereNotNull is cleaner for simple col.
+        $sumQuery = $this->eligibleMatches($user->id);
+        if ($motorCareer) {
+            $sumQuery->whereRaw('COALESCE(motor_pr, gnubg_pr) IS NOT NULL');
+        } else {
+            $sumQuery->whereNotNull('gnubg_pr');
+        }
+
+        $agg = $sumQuery
             ->selectRaw(
                 "COALESCE(SUM(({$prExpr}) * ({$decExpr})),0) as pr_wsum, "
                 ."COALESCE(SUM({$decExpr}),0) as decs, COUNT(*) as m, "
