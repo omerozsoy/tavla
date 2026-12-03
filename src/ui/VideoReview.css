@@ -88,6 +88,9 @@
 .vr-grip { color: #c0c4cc; cursor: grab; font-size: 0.85rem; flex: none; user-select: none; line-height: 1; }
 .vr-row:active .vr-grip { cursor: grabbing; }
 .vr-row--sel { background: #2563eb; color: #fff; }
+/* Seçili satırda HOVER: `.vr-row:hover` (açık zemin) specificity'si `.vr-row--sel`'den yüksek ->
+   zemin açılıp beyaz metin okunmaz oluyordu. Seçiliyken hover'da maviyi KORU (beyaz metin okunur). */
+.vr-row--sel:hover { background: #2563eb; }
 .vr-row--sel .vr-m, .vr-row--sel .vr-d { color: #fff; }
 .vr-row--sel .vr-d { background: rgba(255, 255, 255, 0.22); }
 .vr-row--ok::before, .vr-row--bad::before, .vr-row--blunder::before {
