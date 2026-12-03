@@ -75,9 +75,10 @@ return [
     // Level 11/12 move-filter preset adı (python _MOVEFILTERS: 'normal' | 'large').
     'deep_movefilter' => env('GNUBG_DEEP_MOVEFILTER', 'large'),
 
-    // --- MOTOR AUTHORITATIVE (Faz 4a) -------------------------------------------------------
+    // --- MOTOR AUTHORITATIVE (Faz 4a/4b) ----------------------------------------------------
     // 'off'   = eski davranış (gnubg gösterilir).
     // 'admin' = admin maçlarda analiz YALNIZ motordan gelir; motor_review yoksa hata yüzer (gnubg'ye DÜŞMEZ).
+    // 'all'   = HER maçta (herkese, Faz-4b) motor otoriter; motor-only, gnubg fallback YOK.
     'motor_authoritative' => env('GNUBG_MOTOR_AUTHORITATIVE', 'off'),
 
     // --- MOTOR SHADOW (Faz 3) ----------------------------------------------------------------

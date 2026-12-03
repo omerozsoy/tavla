@@ -372,14 +372,21 @@ class MatchResult extends Model
 
     /**
      * Bu maç için motor otoriter mi?
-     * config('gnubg.motor_authoritative')==='admin' VE admin oyuncu içeriyorsa true.
+     * config('gnubg.motor_authoritative'): 'off' → asla; 'admin' → maç admin içeriyorsa (Faz-4a);
+     * 'all' → HER maç (Faz-4b, herkese — involvesAdmin'siz).
      *
      * @param int[]|null $adminIds  Önceden hesaplanmış admin user_id listesi (verilirse DB çağrısı YOK).
      */
     public function motorAuthoritative(?array $adminIds = null): bool
     {
-        if (config('gnubg.motor_authoritative') !== 'admin') {
-            return false;
+        $mode = config('gnubg.motor_authoritative');
+
+        if ($mode === 'all') {
+            return true; // herkese: involvesAdmin'e/adminIds'e bakma
+        }
+
+        if ($mode !== 'admin') {
+            return false; // 'off'
         }
 
         if ($adminIds !== null) {
@@ -391,8 +398,9 @@ class MatchResult extends Model
     }
 
     /**
-     * Otoriter analiz kaynağı: flag=admin → YALNIZ motor (eksik/bozuk → hata yüzer, gnubg'ye DÜŞMEZ).
-     * flag=off → gnubgReview() (eski davranış). Her iki yol da 'engine' anahtarı taşır.
+     * Otoriter analiz kaynağı: motorAuthoritative() (flag=admin VEYA all) → YALNIZ motor
+     * (eksik/bozuk → hata yüzer, gnubg'ye DÜŞMEZ). flag=off / non-otoriter → gnubgReview()
+     * (eski davranış). Her iki yol da 'engine' anahtarı taşır.
      *
      * @return array<string,mixed>
      */
