@@ -15,14 +15,26 @@ use Illuminate\Console\Command;
  */
 class MotorReviewBackfill extends Command
 {
-    protected $signature = 'tavla:motor-review-backfill {--limit= : En fazla N maç dispatch et}';
+    protected $signature = 'tavla:motor-review-backfill
+                            {--all : Admin filtresi olmadan TÜM uygun maçlara backfill (reviews-bulk kuyruğu)}
+                            {--limit= : En fazla N maç dispatch et}';
 
-    protected $description = 'Admin maçları için motor_review backfill (MotorShadowPrJob dispatch, resumable).';
+    protected $description = 'Motor_review backfill: varsayılan admin-only, --all tüm geçmiş (reviews-bulk, resumable).';
 
     public function handle(): int
     {
         $limit = (int) ($this->option('limit') ?? 0);
 
+        if ($this->option('all')) {
+            return $this->handleAll($limit);
+        }
+
+        return $this->handleAdminOnly($limit);
+    }
+
+    /** --all YOK: mevcut admin-filtreli yol (Faz-4a, değişmez). */
+    private function handleAdminOnly(int $limit): int
+    {
         // Admin ID setini TEK sorguda çek (N+1 yok).
         $adminIds = User::where('is_admin', true)->pluck('id');
 
@@ -56,6 +68,39 @@ class MotorReviewBackfill extends Command
         });
 
         $this->info("$dispatched maç için MotorShadowPrJob dispatch edildi.");
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * --all: admin filtresi YOK — match_type!=ai + room_code dolu + motor_pr IS NULL.
+     * Resumable: motor_pr IS NULL cursor.
+     * reviews-bulk kuyruğu: canlı 'reviews'u BOĞMAZ.
+     */
+    private function handleAll(int $limit): int
+    {
+        $query = MatchResult::where('match_type', '!=', 'ai')
+            ->whereNotNull('room_code')
+            ->whereNull('motor_pr');
+
+        $dispatched = 0;
+
+        $query->orderBy('id')->chunkById(200, function ($rows) use ($limit, &$dispatched) {
+            foreach ($rows as $row) {
+                if ($limit > 0 && $dispatched >= $limit) {
+                    return false;
+                }
+
+                MotorShadowPrJob::dispatch($row->id)->onQueue('reviews-bulk');
+                $dispatched++;
+            }
+
+            if ($limit > 0 && $dispatched >= $limit) {
+                return false;
+            }
+        });
+
+        $this->info("$dispatched maç için MotorShadowPrJob dispatch edildi (reviews-bulk, --all).");
 
         return self::SUCCESS;
     }
