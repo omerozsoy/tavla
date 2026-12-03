@@ -454,6 +454,12 @@ export default function LuckyWheel({ loggedIn, onClose, onRequireLogin, onCoinsC
                     <>
                       {t('lw.spinFor', { n: spinCost })} <Icon name="coin" size={16} />
                     </>
+                  ) : remaining <= 0 && nextFree ? (
+                    // Ücretsiz hak bitti + ödemeli seçenek yok: buton pasif, üstünde yeni hakka
+                    // geri sayım (dolunca load() ile tazelenip tekrar aktifleşir).
+                    <>
+                      {t('lw.nextFree')}: <Countdown target={nextFree} className="lw-cd" onExpire={load} />
+                    </>
                   ) : (
                     <>{t('lw.spin')}</>
                   )}
