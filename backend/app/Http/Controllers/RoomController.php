@@ -3284,6 +3284,24 @@ class RoomController extends Controller
                 $winnerSlot = null;
             }
         }
+        // GHOST-SEEKER / NO-SHOW KALKANI (matchmaking QT5XF boşluğu KÖK FIX — oda 880250/Gezgin):
+        // AUTORİTER odada (shouldAuthoritative=true -> üretimdeki TÜM gerçek maçlar) forfeit-ABANDON
+        // ile "kaybeden" ilan edilen taraf maçta HİÇ hamle/oyun yapmadıysa (match_moves'ta o renk
+        // YOK) gerçek bir maç olmamıştır: arayan eşleşme ile oyun-başlangıcı arasında kaybolan
+        // hayalet seeker. Rakibin tek açılış hamlesi onu haksız ranked+coin galibi YAPMASIN ->
+        // no-contest (puan/coin/rating YOK, escrow iade). TURNUVA HARİÇ (no-show meşru walkover;
+        // Cache roomTargetKey). Davet odaları/bot/decided/force yukarıda ayrıştı. match_moves
+        // sunucu-otoriter -> segment-reset/started_at kırılganlığına girmez; SÖMÜRÜ YOK (rakibin
+        // 0-hamlesini zorlayamazsın; gerçekten oynayıp terk eden colorPlayed ile korunur).
+        if (! $force && $winnerSlot !== null && $decidedColor === null && $reason === 'ABANDON'
+            && $room->authoritative && ! $room->bot
+            && ! Cache::has(TournamentController::roomTargetKey($room->code))) {
+            $loserColor = $winnerSlot === 'p1' ? 'black' : 'white';
+            if (! MatchMove::colorPlayed($room->code, $loserColor)
+                && ! MatchMove::colorWonGame($room->code, $loserColor)) {
+                $winnerSlot = null;
+            }
+        }
         // NO-CONTEST: iki taraf da terk etmis + sonuc BELLI DEGIL (winner=null) -> kimse
         // kazanmaz/kaybetmez (puan/coin YOK, ForfeitLoss YOK). Yalnizca odayi 'finished'
         // isaretle ki hayalet "Devam Eden Maç" + izleyici donmasi bitsin. version'i ARTIR ki

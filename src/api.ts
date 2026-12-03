@@ -1348,7 +1348,11 @@ export interface BankInfo {
   note?: string
 }
 export async function getBankTransferInfo(): Promise<BankInfo> {
-  return req('/pay/bank-transfer')
+  const info = await req<BankInfo>('/pay/bank-transfer')
+  // iOS App Store (2.5.19/3.1.1): uygulama-ici havale/EFT odeme yolu GOSTERILMEZ -> enabled=false'a
+  // zorla (tum method picker'lari + havale ekranlari bankInfo?.enabled'e bagli, hepsi kapanir).
+  // Kart akisi icin gereken card_gateway KORUNUR. Web/Android etkilenmez.
+  return isIOSNativeApp() ? { ...info, enabled: false } : info
 }
 
 // Abonelik odemesi baslat. Kart: {url} doner. Havale: BankTransferResult doner.
@@ -1357,6 +1361,8 @@ export async function subscribe(
   period: 'yearly' = 'yearly', // yalnız yıllık üyelik (aylık kaldırıldı)
   method: PayMethod = 'card',
 ): Promise<CheckoutResult> {
+  // iOS App Store: premium dijital mal web odemesi YOK -> yalniz Apple IAP.
+  if (isIOSNativeApp()) throw new Error('Uyelik icin App Store satin alimini kullan.')
   return req('/subscribe', { method: 'POST', body: JSON.stringify({ plan, period, method }) })
 }
 // Sepetteki coin paketlerini satin al -> odeme kaydi olusur.
@@ -1366,12 +1372,16 @@ export async function buyCoins(
   code?: string | null,
   method: PayMethod = 'card',
 ): Promise<CheckoutResult> {
+  // iOS App Store (3.1.1): dijital mal web odemesi YOK -> coin yalniz Apple IAP. Hard guard (UI gated olsa da).
+  if (isIOSNativeApp()) throw new Error('Jeton satin almak icin App Store satin alimini kullan.')
   return req('/shop/coins', { method: 'POST', body: JSON.stringify({ items, code: code || undefined, method }) })
 }
 
 // "Üyeliğini Uzat" -> 1 yillik Premium uzatma satin al. Fiyat SUNUCUDA (config/paytr.renew).
 // Kart: submitUrl -> uygulama-ici kart formu. Havale: IBAN + referans. amount: kurus.
 export async function buyMembership(method: PayMethod = 'card'): Promise<CheckoutResult> {
+  // iOS App Store (3.1.1): premium dijital mal web odemesi YOK -> yalniz Apple IAP paywall. Hard guard.
+  if (isIOSNativeApp()) throw new Error('Uyelik icin App Store satin alimini kullan.')
   return req('/shop/membership', { method: 'POST', body: JSON.stringify({ method }) })
 }
 
@@ -1546,6 +1556,9 @@ export async function cartCheckout(input: {
   code?: string | null
   method?: PayMethod
 }): Promise<CheckoutResult> {
+  // iOS App Store: uygulama-ici web odemesi (kart/havale) YOK. Coin paketi Apple IAP'ten; para-urun
+  // uygulama icinde satilmaz. Hard guard (UI gated olsa da transaction'i garanti kapatir).
+  if (isIOSNativeApp()) throw new Error('Uygulama icinde odeme yapilamiyor. App Store satin alimini kullan.')
   return req('/shop/cart-checkout', { method: 'POST', body: JSON.stringify(input) })
 }
 
@@ -1951,6 +1964,8 @@ export interface LeagueSeasonMeta extends LeagueSeasonSummary {
   applications_open_at?: string | null; applications_close_at?: string | null
   prizes: Array<{ key: string; coins?: number; badge?: string; desc?: string }>
   min_players: number; max_players: number
+  /** Lig duyurulari (admin lig sayfasindan; en yeni ustte). Turnuva ile ayni sekil; yeni duyuruda zil. */
+  announcements?: { id: number; message: string; at: string | null }[]
 }
 export interface LeagueStandingRow {
   rank: number | null; user: LeagueUserBrief; points: number; wins: number; losses: number
@@ -2718,6 +2733,27 @@ export async function deleteTournamentAnnounce(id: number, annId: number): Promi
   })
   return d.tournament
 }
+// Lig (Süper Lig) duyurulari — turnuva ile BIREBIR ayni sozlesme; guncel sezon meta'si doner.
+export async function announceLeague(seasonId: number, message: string): Promise<LeagueSeasonMeta> {
+  const d = await req<{ season: LeagueSeasonMeta }>(`/league/${seasonId}/announce`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  })
+  return d.season
+}
+export async function updateLeagueAnnounce(seasonId: number, annId: number, message: string): Promise<LeagueSeasonMeta> {
+  const d = await req<{ season: LeagueSeasonMeta }>(`/league/${seasonId}/announce/${annId}`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  })
+  return d.season
+}
+export async function deleteLeagueAnnounce(seasonId: number, annId: number): Promise<LeagueSeasonMeta> {
+  const d = await req<{ season: LeagueSeasonMeta }>(`/league/${seasonId}/announce/${annId}`, {
+    method: 'DELETE',
+  })
+  return d.season
+}
 export async function reportTournament(
   id: number,
   matchKey: string,
@@ -3028,10 +3064,13 @@ export async function settleRoomConfirmed(
   return last
 }
 
-export async function cancelMatchmake(): Promise<void> {
+export async function cancelMatchmake(opts: { keepalive?: boolean } = {}): Promise<void> {
+  // keepalive=true → sayfa kapanırken/gizlenirken de teslim (sekme kapat / mobil arka plan ->
+  // seeker ÖLÜ kalmasın; hayalet-seeker ABANDON bug'ının ÖNLEYİCİ tarafı; sunucu void'i yedek).
   await req('/matchmaking/cancel', {
     method: 'POST',
     body: JSON.stringify({ token: playerToken() }),
+    keepalive: opts.keepalive,
   })
 }
 
@@ -4136,63 +4175,6 @@ export async function getLuckyWheel(): Promise<WheelState> {
 // Güvenli çevirme: sonuç sunucuda seçilir; dönen winningRewardId'e animasyon yapılır.
 export async function spinLuckyWheel(): Promise<WheelSpinResult> {
   return req<WheelSpinResult>('/lucky-wheel/spin', { method: 'POST', body: '{}' })
-}
-
-// ---- Zar Slotu (Dice Slot) ----
-// Makara sembolleri: d1..d6 (zar yüzleri) + c64 (64 küpü -> JACKPOT).
-export type SlotSymbolCode = 'd1' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6' | 'c64'
-
-export interface SlotPaytableRow {
-  code: SlotSymbolCode | 'straight'
-  value: number
-  payout: number
-  jackpot: boolean
-  straight: boolean
-}
-
-export interface DiceSlotState {
-  enabled: boolean
-  settings: { freeSpinsPerDay: number; requireLogin: boolean; spinCost: number }
-  symbols: SlotSymbolCode[]
-  paytable: SlotPaytableRow[]
-  jackpot: number
-  jackpotBase: number
-  lastJackpot: { name: string | null; amount: number; at: string | null } | null
-  remainingSpins: number
-  bonusSpins: number
-  nextFreeSpinAt: string | null
-  cooldownSeconds: number
-  coins: number
-  spinCost: number
-  nextSpinPaid: boolean
-}
-
-export interface DiceSlotSpinResult {
-  success: boolean
-  reels: SlotSymbolCode[]
-  winType: 'none' | 'triple' | 'jackpot' | 'straight'
-  payout: number
-  matchedValue: number | null
-  jackpot: number
-  jackpotWon: boolean
-  remainingSpins: number
-  bonusSpins: number
-  nextFreeSpinAt: string | null
-  coins: number
-  spinCost?: number
-  nextSpinPaid?: boolean
-  paid?: boolean
-  user: ServerUser
-}
-
-// Slot durumu (ödül tablosu, jackpot, kalan hak). Misafir de görebilir (çevirmek giriş ister).
-export async function getDiceSlot(): Promise<DiceSlotState> {
-  return req<DiceSlotState>('/dice-slot')
-}
-
-// Güvenli çevirme: 3 sembol sunucuda seçilir; dönen reels'e makara animasyonu yapılır.
-export async function spinDiceSlot(): Promise<DiceSlotSpinResult> {
-  return req<DiceSlotSpinResult>('/dice-slot/spin', { method: 'POST', body: '{}' })
 }
 
 // Hata Bildir: sağ kenar formundan gönderilen kullanıcı hata bildirimi. HALKA AÇIK

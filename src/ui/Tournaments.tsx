@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import Breadcrumb, { homeCrumb } from './Breadcrumb'
 import { Icon } from './Icon'
-import { RawHtml } from './RawHtml'
+import { AnnounceBox } from './AnnounceBox'
 import { Coins } from './Coins'
 import { useEscape } from './useEscape'
 import { Countdown } from './Countdown'
@@ -51,106 +51,6 @@ function slugify(s: string): string {
 export function tournUrlSlug(t: { id: number; name: string }): string {
   const s = slugify(t.name || '')
   return s ? `${s}-${t.id}` : String(t.id)
-}
-
-// Lobi duyuru satiri. Standart metinler (bracket/swiss) 3000 karaktere dek uzun olabilir ->
-// lobiyi sisirmesin: ~3 satira clamp'lenir, chevron ile ac/kapa (akordion). Kisa duyuru oldugu gibi.
-function TournAnnounceItem({ a, flash, admin, busy, onSave, onDelete }: {
-  a: { id: number; message: string; at: string | null }
-  flash?: boolean
-  admin?: boolean
-  busy?: boolean
-  onSave?: (id: number, msg: string) => void
-  onDelete?: (id: number) => void
-}) {
-  const { t } = useT()
-  const [open, setOpen] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(a.message)
-  // TipTap/RTE ile yazılmış duyuru HTML içerir (kalın/italik/RENK) -> güvenli-render (RawHtml, admin-authored,
-  // makale/haber ile aynı model). Düz metin eski duyurular olduğu gibi. Uzunluk/clamp etiketsiz metinden.
-  const html = /<[a-z][\s\S]*>/i.test(a.message)
-  const plain = html ? a.message.replace(/<[^>]*>/g, ' ') : a.message
-  const long = plain.length > 200 || (plain.match(/\n/g)?.length ?? 0) >= 3
-  if (editing) {
-    return (
-      <li className="tourn-announce-item is-editing">
-        <Icon name="pencil" size={15} className="tourn-announce-ic" />
-        <div className="tourn-announce-edit">
-          <textarea className="tourn-announce-input" value={draft} rows={3} maxLength={3000}
-            onChange={(e) => setDraft(e.target.value)} />
-          <div className="tourn-announce-edit-btns">
-            <Button variant="default" className="tourn-announce-savebtn" disabled={busy || !draft.trim()}
-              onClick={() => { onSave?.(a.id, draft.trim()); setEditing(false) }}>
-              <Icon name="check" size={14} /> {t('common.save')}
-            </Button>
-            <Button variant="ghost" className="tourn-announce-savebtn" disabled={busy}
-              onClick={() => { setDraft(a.message); setEditing(false) }}>
-              {t('common.cancel')}
-            </Button>
-          </div>
-        </div>
-      </li>
-    )
-  }
-  return (
-    <li className={`tourn-announce-item${flash ? ' is-flash' : ''}`}>
-      <Icon name="bell" size={15} className="tourn-announce-ic" />
-      <div
-        className={`tourn-announce-body${long ? ' is-toggle' : ''}`}
-        {...(long && {
-          role: 'button',
-          tabIndex: 0,
-          'aria-expanded': open,
-          'aria-label': 'Duyuru metnini aç/kapat',
-          onClick: () => setOpen((v) => !v),
-          onKeyDown: (e: React.KeyboardEvent) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              setOpen((v) => !v)
-            }
-          },
-        })}
-      >
-        {html ? (
-          <RawHtml
-            as="div"
-            className={`tourn-announce-msg rich${long && !open ? ' is-clamped' : ''}`}
-            html={a.message}
-          />
-        ) : (
-          <span className={`tourn-announce-msg${long && !open ? ' is-clamped' : ''}`}>{a.message}</span>
-        )}
-        {long && (
-          <span className={`tourn-announce-toggle${open ? ' is-open' : ''}`} aria-hidden="true">
-            <Icon name="chevron" size={16} />
-          </span>
-        )}
-      </div>
-      {a.at && (
-        <time className="tourn-announce-at">
-          {new Date(a.at).toLocaleString('tr-TR', {
-            day: '2-digit',
-            month: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
-        </time>
-      )}
-      {admin && (
-        <span className="tourn-announce-actions">
-          <Button variant="ghost" size="icon" className="tourn-announce-act" title={t('common.edit')}
-            disabled={busy} onClick={() => { setDraft(a.message); setEditing(true) }}>
-            <Icon name="pencil" size={14} />
-          </Button>
-          <Button variant="ghost" size="icon" className="tourn-announce-act del" title={t('common.delete')}
-            disabled={busy} onClick={() => { if (confirm(t('tourn.announceDeleteConfirm'))) onDelete?.(a.id) }}>
-            <Icon name="trash" size={14} />
-          </Button>
-        </span>
-      )}
-    </li>
-  )
 }
 
 // Bracket'ten nihai sıralama (oyuncu id'leri, 1.den sonuncuya) — backend standingsFromBracket ile
@@ -346,6 +246,7 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
   const [confirm, setConfirm] = useState<null | 'join' | 'leave'>(null) // katıl/çık onay dialogu
   const [joinPw, setJoinPw] = useState('') // şifreli turnuvada katılım şifresi (dialog)
   const [pwError, setPwError] = useState(false) // son denemede şifre hatalıydı
+  const [joinError, setJoinError] = useState<string | null>(null) // katılım reddedildi (kayıt kapandı/dolu) -> sunucu mesajı
   const [dqTarget, setDqTarget] = useState<null | { id: number; userId: number; name: string }>(null) // diskalifiye onayı
   const [annText, setAnnText] = useState('') // admin duyuru yazma kutusu
   const [flashAnnId, setFlashAnnId] = useState<number | null>(null) // yeni gelen duyuru -> yanıp söner
@@ -492,7 +393,9 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
   // Swiss eşleşme görüntüleyici: seçili tur (null = en son tur). Kullanıcı seçimi poll'lerde korunur.
   const [swissRoundSel, setSwissRoundSel] = useState<number | null>(null)
   useEffect(() => {
-    if (detailId == null || active?.status !== 'running') return
+    // Açık turnuvada da tik: kayıt son tarihi (register_until) geçince "Katıl" butonu saniyesinde
+    // kilitlensin (sunucu autoStartDue lazy -> status hâlâ 'open' görünse bile). Biten turnuvada durur.
+    if (detailId == null || active?.status === 'finished') return
     const id = window.setInterval(() => setNowTick(Date.now()), 1000)
     return () => window.clearInterval(id)
   }, [detailId, active?.status])
@@ -562,6 +465,7 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
   async function join(id: number, password?: string) {
     mutSeq.current++
     setBusy(true)
+    setJoinError(null)
     try {
       setActive(await joinTournament(id, password))
       refreshList()
@@ -576,9 +480,15 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
         // Sunucu kapisi (premium_only): plan bu arada dustuyse vb. -> uyelik ekrani.
         onRequirePremium?.()
         setConfirm(null)
-      } else {
-        if (e instanceof ApiError && e.status === 401) onRequireLogin?.()
+      } else if (e instanceof ApiError && e.status === 401) {
+        onRequireLogin?.()
         setConfirm(null)
+      } else {
+        // Kayıt kapandı / turnuva doldu / başladı (422) vb.: SESSİZCE kapatma — sunucu mesajını
+        // dialogda göster. Yoksa kullanıcı "coin alındı sandım, dahil olmadım" diye yanılıyordu
+        // (gerçekte coin hiç alınmaz; join debit'ten önce status guard'ında reddedilir).
+        const msg = e instanceof ApiError ? (e.data as { message?: string } | undefined)?.message : null
+        setJoinError(msg || t('tourn.joinFailed'))
       }
     } finally {
       setBusy(false)
@@ -680,13 +590,16 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
     const myPlayer = myId != null ? active.players?.find((p) => p.id === myId) ?? null : null
     const joined = !!myPlayer
     // "Katil" misafire ve Premium olmayan uyeye de GORUNUR; basinca giris/uyelik ekranina yonlenir.
-    const canJoin = active.status === 'open' && !joined
+    // Kayıt son tarihi (register_until = başlangıç saati) geçtiyse sunucu başlatmamış olsa bile (lazy
+    // autoStartDue) katılım KAPALI: aksi halde buton açık kalıp 422 red + "coin alındı sandım" yaşanıyordu.
+    const regClosed = !!active.register_until && new Date(active.register_until).getTime() <= nowTick
+    const canJoin = active.status === 'open' && !joined && !regClosed
     const premiumLocked = !!active.premium_only && !premium
     // TL'li turnuva: entry_fee_try (KURUS) > 0. Katilim kartla/3D (coin yok). fmtTL: kurus -> "250,00 ₺".
     const isTl = (active.entry_fee_try ?? 0) > 0
     const fmtTL = (kurus: number) => `${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`
     const onJoinClick = () =>
-      myId == null ? onRequireLogin?.() : premiumLocked ? onRequirePremium?.() : setConfirm('join')
+      myId == null ? onRequireLogin?.() : premiumLocked ? onRequirePremium?.() : (setJoinError(null), setConfirm('join'))
     // Hero ozet: toplam odul havuzu + katilim doluluk yuzdesi
     const totalPrize = active.prizes && active.prizes.length
       ? active.prizes.reduce((s, pr) => s + (pr.coins || 0), 0) + (active.prize_coins || 0)
@@ -744,39 +657,18 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
     // Duyuru penceresi: liste (en yeni yanıp söner) + YALNIZ yönetici yazma kutusu. Swiss'te
     // "Tur Eşleşmeleri" varken onun üstünde, aksi halde lobi başında gösterilir (tek yerde).
     const swissPairingsShown = isSwissType(active.type) && !!active.swiss && (active.bracket?.length ?? 0) > 0
-    const hasAnn = !!active.announcements && active.announcements.length > 0
-    const announceBox = (hasAnn || isAdmin) && (
-      <div className="tourn-announce">
-        <h3>
-          <Icon name="megaphone" size={16} /> {t('tourn.announcements')}
-        </h3>
-        {isAdmin && (
-          <div className="tourn-announce-compose">
-            <textarea
-              className="tourn-announce-input"
-              value={annText}
-              onChange={(e) => setAnnText(e.target.value)}
-              placeholder={t('tourn.announcePlaceholder')}
-              rows={2}
-              maxLength={3000}
-            />
-            <Button variant="default" className="tourn-announce-send" disabled={busy || !annText.trim()}
-              onClick={() => submitAnnounce(active.id)}>
-              <Icon name="paper-plane-right" size={16} /> {t('tourn.announceSend')}
-            </Button>
-          </div>
-        )}
-        {hasAnn && (
-          <ul className="tourn-announce-list">
-            {active.announcements!.map((a) => (
-              <TournAnnounceItem key={a.id} a={a} flash={a.id === flashAnnId}
-                admin={isAdmin} busy={busy}
-                onSave={(annId, msg) => saveAnnounce(active.id, annId, msg)}
-                onDelete={(annId) => removeAnnounce(active.id, annId)} />
-            ))}
-          </ul>
-        )}
-      </div>
+    const announceBox = (
+      <AnnounceBox
+        announcements={active.announcements}
+        isAdmin={!!isAdmin}
+        busy={busy}
+        flashId={flashAnnId}
+        draft={annText}
+        onDraft={setAnnText}
+        onSubmit={() => submitAnnounce(active.id)}
+        onSave={(annId, msg) => saveAnnounce(active.id, annId, msg)}
+        onDelete={(annId) => removeAnnounce(active.id, annId)}
+      />
     )
     return (
       <div className="register-overlay modal page" role="dialog" aria-modal="true">
@@ -1577,8 +1469,9 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
                       {pwError && <p className="tourn-pw-error">{t('tourn.pwWrong')}</p>}
                     </div>
                   )}
+                  {joinError && <p className="tourn-pw-error">{joinError}</p>}
                   <div className="tourn-confirm-actions">
-                    <Button variant="secondary" onClick={() => { setConfirm(null); setJoinPw(''); setPwError(false) }}>
+                    <Button variant="secondary" onClick={() => { setConfirm(null); setJoinPw(''); setPwError(false); setJoinError(null) }}>
                       {t('reg.cancel')}
                     </Button>
                     <Button

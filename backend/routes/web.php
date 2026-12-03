@@ -164,6 +164,11 @@ Route::get('/pay/shopier/{order}', [ShopierController::class, 'redirect'])
     ->where('order', '[A-Za-z0-9]+')
     ->name('pay.shopier');
 
+// Paycell 3DS tarayıcı dönüşü. Gerçek tahsilat server-to-server /api/pay/paycell/callback + settle ile;
+// bu uç yalnız kullanıcıya sonuç sayfası gösterir (SPA /pay/status/{order} pollar). ⚠ VERIFY: PaycellController.
+Route::match(['get', 'post'], '/pay/paycell/return', [\App\Http\Controllers\PaycellController::class, 'paymentReturn'])
+    ->name('pay.paycell.return');
+
 // TavlaTV Süper Lig: lig URL'i /turkiye-online-tavla-ligi -> /tavlatv-super-lig oldu.
 // Eski URL'leri 301 ile yeniye yonlendir (SEO equity transferi; alt yol = sezon dahil).
 Route::permanentRedirect('/turkiye-online-tavla-ligi', '/tavlatv-super-lig');

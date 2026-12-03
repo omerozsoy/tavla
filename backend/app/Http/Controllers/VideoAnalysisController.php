@@ -138,12 +138,16 @@ class VideoAnalysisController extends Controller
         ]);
 
         // Düzenlenen turlar KAYNAK -> sakla ki reload'da edit + video-senkron (t) korunsun.
+        // Admin düzeltmesi = insan-onaylı EĞİTİM ETİKETİ -> review_status='labeled' (trainReady kapsamı).
+        // trained_at'ı SIFIRLA: yeni düzeltme eski crop'ları geçersiz kılar -> yeniden aktarılsın.
         $videoJob->update([
             'turns' => $data['turns'],
             'mat_text' => $mat,
             'analysis' => null,
             'status' => VideoJob::REVIEW,
             'version' => (int) $videoJob->version + 1,
+            'review_status' => 'labeled',
+            'trained_at' => null,
         ]);
 
         return $this->analyzeNow($videoJob, $gnubg);

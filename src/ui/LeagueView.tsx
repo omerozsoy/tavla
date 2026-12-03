@@ -5,9 +5,13 @@ import { Icon } from './Icon'
 import Loading from './Loading'
 import Breadcrumb, { homeCrumb } from './Breadcrumb'
 import SeoAppSection from './SeoAppSection'
+import { AnnounceBox } from './AnnounceBox'
+import { Sound } from '../sound'
 import {
+  announceLeague,
   applyToLeague,
   confirmLeagueTime,
+  deleteLeagueAnnounce,
   getBrandingLogos,
   getLeague,
   getLeagueMe,
@@ -15,6 +19,7 @@ import {
   leagueMatchRoom,
   proposeLeagueTime,
   readyLeagueMatch,
+  updateLeagueAnnounce,
   type LeagueMatchRow,
   type LeagueSeasonMeta,
   type LeagueSeasonSummary,
@@ -33,6 +38,7 @@ type Tab = 'standings' | 'fixtures' | 'bracket' | 'my' | 'rules'
 interface Props {
   myId: number | null
   premium: boolean
+  isAdmin: boolean
   seasonId: number | null
   onRequireLogin: () => void
   onRequirePremium: () => void
@@ -63,6 +69,10 @@ export default function LeagueView(props: Props) {
   const [proposeAt, setProposeAt] = useState('')
   const readiedRef = useRef(false)
   const enteredRef = useRef(false)
+  // Duyurular (admin lig sayfasından; turnuva ile birebir). Yeni duyuru -> zil + yanıp sönme.
+  const [annText, setAnnText] = useState('')
+  const [flashAnnId, setFlashAnnId] = useState<number | null>(null)
+  const annSeenRef = useRef<{ sid: number; maxId: number } | null>(null)
 
   const seasonId = props.seasonId ?? active?.id ?? null
 
@@ -156,6 +166,47 @@ export default function LeagueView(props: Props) {
     })
 
   const season = detail?.season ?? active
+
+  // Duyuru ekle/düzenle/sil (yalnız admin). act() mutasyon sonrası load() ile sezonu tazeler.
+  const submitAnnounce = () => {
+    const msg = annText.trim()
+    if (!msg || !season) return
+    void act(async () => {
+      await announceLeague(season.id, msg)
+      setAnnText('')
+    })
+  }
+  const saveAnnounce = (annId: number, msg: string) => {
+    if (!msg || !season) return
+    void act(() => updateLeagueAnnounce(season.id, annId, msg).then(() => {}))
+  }
+  const removeAnnounce = (annId: number) => {
+    if (!season) return
+    void act(() => deleteLeagueAnnounce(season.id, annId).then(() => {}))
+  }
+
+  // Yeni lig duyurusu gelince ZIL çal (turnuva ile birebir). İlk yüklemede/başka sezona geçince
+  // yalnız taban çizgisini kaydeder, ses yok; sonraki yüklemede daha yüksek id görülürse çalar.
+  useEffect(() => {
+    if (!season) return
+    const ids = season.announcements?.map((a) => a.id) ?? []
+    const maxId = ids.length ? Math.max(...ids) : 0
+    const seen = annSeenRef.current
+    if (!seen || seen.sid !== season.id) {
+      annSeenRef.current = { sid: season.id, maxId }
+      return
+    }
+    if (maxId > seen.maxId) {
+      annSeenRef.current = { sid: season.id, maxId }
+      Sound.bell()
+      setFlashAnnId(maxId)
+    }
+  }, [season])
+  useEffect(() => {
+    if (flashAnnId == null) return
+    const h = setTimeout(() => setFlashAnnId(null), 6000)
+    return () => clearTimeout(h)
+  }, [flashAnnId])
   const S = (k: string) => t('league.status.' + k)
 
   return (
@@ -191,6 +242,19 @@ export default function LeagueView(props: Props) {
               )}
             </div>
           </div>
+
+          {/* Duyurular — turnuva sayfasıyla birebir (admin yazar/düzenler/siler; yeni duyuruda zil). */}
+          <AnnounceBox
+            announcements={season.announcements}
+            isAdmin={props.isAdmin}
+            busy={busy}
+            flashId={flashAnnId}
+            draft={annText}
+            onDraft={setAnnText}
+            onSubmit={submitAnnounce}
+            onSave={saveAnnounce}
+            onDelete={removeAnnounce}
+          />
 
           {season.status === 'applications' && (
             <div style={{ ...cardStyle, display: 'flex', alignItems: 'center', gap: 12 }}>

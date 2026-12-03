@@ -14,7 +14,13 @@
   color: #1b1d22;
 }
 .vr-head { display: flex; align-items: center; justify-content: space-between; }
-.vr-head h1 { font-size: 1.05rem; font-weight: 600; margin: 0; color: #2b2d33; }
+.vr-head h1 { font-size: 1.05rem; font-weight: 600; margin: 0; color: #2b2d33; display: inline-flex; align-items: baseline; gap: 0.6rem; }
+.vr-video-name { font-size: 0.8rem; font-weight: 500; color: #6b7280; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vr-name-in {
+  border: 1px solid var(--vr-line); border-radius: 6px; padding: 0.2rem 0.4rem;
+  font-size: 0.9rem; font-weight: 600; color: #2b2d33; width: 8.5rem; background: #fff;
+}
+.vr-name-in:focus { outline: none; border-color: #2563eb; }
 .vr-head-actions { display: inline-flex; align-items: center; gap: 0.5rem; }
 .vr-revalidate {
   background: var(--vr-brand); color: #fff; border: none; border-radius: 9px;
@@ -25,13 +31,13 @@
 .vr-err { color: var(--vr-brand); font-size: 0.8rem; }
 .vr-close {
   border: 1px solid var(--vr-line); background: #fff; border-radius: 9px;
-  padding: 0.5rem 0.9rem; cursor: pointer; font-weight: 600;
+  padding: 0.5rem 0.9rem; cursor: pointer; font-weight: 600; color: #2b2d33;
 }
 
 /* 3 panel: liste | video | board. Video ve board AYNI satırda -> aynı yükseklik. */
 .vr-panels {
   display: grid;
-  grid-template-columns: 340px 1fr 1fr;
+  grid-template-columns: 420px 1fr 1fr;
   gap: 0.9rem;
   flex: 1;
   min-height: 0;
@@ -59,11 +65,14 @@
 }
 .vr-swap {
   border: 1px solid var(--vr-line); background: #f7f8fa; border-radius: 8px;
-  padding: 0.3rem 0.6rem; cursor: pointer; font-size: 0.78rem; font-weight: 600;
+  padding: 0.3rem 0.6rem; cursor: pointer; font-size: 0.78rem; font-weight: 600; color: #2b2d33;
 }
 .vr-dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block; margin: 0 0.35rem; vertical-align: middle; }
 .vr-dot--w { background: #e0392b; }
 .vr-dot--b { background: #d6d9df; border: 1px solid #b4b8c0; }
+.vr-dotbtn { padding: 0; cursor: pointer; flex: none; }
+.vr-dotbtn.vr-dot--w { border: 1px solid #c22; }
+.vr-dotbtn:hover { box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.4); }
 
 .vr-game-sep {
   font-size: 0.78rem; color: #6b7280; font-weight: 700; letter-spacing: 0.02em;
@@ -75,7 +84,13 @@
   border: 1px solid transparent;
 }
 .vr-row:hover { background: #f4f6fa; }
+.vr-row--drag { opacity: 0.4; }
+.vr-grip { color: #c0c4cc; cursor: grab; font-size: 0.85rem; flex: none; user-select: none; line-height: 1; }
+.vr-row:active .vr-grip { cursor: grabbing; }
 .vr-row--sel { background: #2563eb; color: #fff; }
+/* Seçili satırda HOVER: `.vr-row:hover` (açık zemin) specificity'si `.vr-row--sel`'den yüksek ->
+   zemin açılıp beyaz metin okunmaz oluyordu. Seçiliyken hover'da maviyi KORU (beyaz metin okunur). */
+.vr-row--sel:hover { background: #2563eb; }
 .vr-row--sel .vr-m, .vr-row--sel .vr-d { color: #fff; }
 .vr-row--sel .vr-d { background: rgba(255, 255, 255, 0.22); }
 .vr-row--ok::before, .vr-row--bad::before, .vr-row--blunder::before {
@@ -102,7 +117,7 @@
 .vr-row--sel .vr-die { border-color: rgba(255, 255, 255, 0.5); }
 .vr-m { color: #2b2d33; font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vr-edit { flex: 1; display: flex; gap: 0.35rem; }
-.vr-in { border: 1px solid var(--vr-line); border-radius: 7px; padding: 0.25rem 0.4rem; font-size: 0.84rem; }
+.vr-in { border: 1px solid var(--vr-line); border-radius: 7px; padding: 0.25rem 0.4rem; font-size: 0.84rem; color: #2b2d33; background: #fff; }
 .vr-in--d { width: 3.4rem; }
 .vr-in--m { flex: 1; }
 .vr-actions { display: inline-flex; gap: 0.1rem; opacity: 0; transition: opacity 0.12s; }
@@ -120,6 +135,7 @@
    SADECE --board-h vermek tahtayı dev+basık yapar -> TÜM değişkenler şart. */
 .vr-board { container-type: inline-size; }
 .vr-board-wrap {
+  position: relative; /* .vr-arrows ok-overlay'i buna göre konumlanır */
   display: flex; flex-direction: column; gap: 0.6rem; height: 100%; min-height: 0;
   align-items: center; justify-content: center; width: 100%;
   --board-h: max(150px, min(calc((100cqw - 12px) / 1.52), calc(100vh - 200px)));
@@ -148,6 +164,8 @@
 .vr-video-ctrls button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .vr-board-wrap .board { flex: none; }
+/* Seçili hamlenin from→to okları: board üstünde, tıklama/sürüklemeyi engellemez. */
+.vr-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; overflow: visible; }
 /* Global .pt-numbers rengi KOYU tahta için beyazımsı -> krem/açık board'da okunmaz.
    Açık tema okunur mürekkebe çevir (.article-board-stage / .analyzer-board ile aynı). */
 .vr-board-wrap .pt-numbers { color: var(--muted, #5b616e); font-weight: 600; font-variant-numeric: tabular-nums; }

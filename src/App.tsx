@@ -319,7 +319,6 @@ const SEO_TITLES: Record<string, string> = {
   'mac-analizleri': 'Maç Analizlerim | TavlaTv',
   'hata-gunlugu': 'Hata Günlüğü | TavlaTv',
   'sans-carki': 'Şans Çarkı | TavlaTv',
-  'zar-slotu': 'Zar Slotu | TavlaTv',
   'bahane-makinesi': 'Tavla Bahane Makinesi | TavlaTv',
   'kiz-tavlasi': 'Kız Tavlası — Online Oyna | TavlaTv',
   'bilgi/hakkinda': 'Hakkımızda | TavlaTv',
@@ -410,7 +409,6 @@ const SEO_DESCS: Record<string, string> = {
   'mat-analiz':
     '.mat maç dosyanı yükle, motorla tam analiz al: PR, blunder, hata ve şans dökümü.',
   'sans-carki': 'Şans Çarkını çevir, ödüller kazan. TavlaTv eğlence oyunlarından Şans Çarkı.',
-  'zar-slotu': 'Zar Slotu: tavla temalı slot oyunu, artan jackpot ve eğlenceli ödüller.',
   'bahane-makinesi':
     'Bahane Makinesi: tavla kaybettiğinde işine yarayacak 100 hazır bahane. Salt eğlence.',
   'kiz-tavlasi':
@@ -468,7 +466,6 @@ const SEO_TITLES_EN: Record<string, string> = {
   'mac-analizleri': 'My Match Analyses | GammonTV',
   'hata-gunlugu': 'Error Log | GammonTV',
   'sans-carki': 'Wheel of Fortune | GammonTV',
-  'zar-slotu': 'Dice Slot | GammonTV',
   'bahane-makinesi': 'Backgammon Excuse Machine | GammonTV',
   'kiz-tavlasi': "Girls' Backgammon — Play Online | GammonTV",
   'bilgi/hakkinda': 'About Us | GammonTV',
@@ -587,7 +584,6 @@ import LangMenu from './ui/LangMenu'
 import type { ContentType } from './api'
 const MagazaSwiss = lazy(() => import('./ui/MagazaSwiss'))
 const LuckyWheel = lazy(() => import('./ui/LuckyWheel'))
-const DiceSlot = lazy(() => import('./ui/DiceSlot'))
 const ExcuseMachine = lazy(() => import('./ui/ExcuseMachine'))
 const KizTavlasi = lazy(() => import('./ui/KizTavlasi'))
 import CheckerShop, { DISCONTINUED as DISCONTINUED_CHECKERS } from './ui/CheckerShop'
@@ -1276,6 +1272,8 @@ export default function App() {
   // kendini "Oyun Arayanlar"da "Rakip Bekleniyor" + İptal ile görür. true iken poll eşleşmeyi
   // (status 'playing') yakalayınca auto-enter effect'i oyuna sokar.
   const awaitingMatchRef = useRef(false)
+  // Havuz araması (mm_waiting) AÇIK mı — pagehide/visibility listener'ı (mount'ta bağlı) taze okusun.
+  const seekingRef = useRef(false)
   const [shopOpen, setShopOpen] = useState(false) // magaza modali
   // "Mağaza" düğmesi DAİMA mağaza ANA sayfasını açar (son görülen ürün overlay'ini DEĞİL). shopProduct/
   // shopTab state'i önceki gezintiden kalıp URL'i /magaza/<kat>/<ürün>'e kuruyordu -> düğmeyle girince
@@ -1283,7 +1281,6 @@ export default function App() {
   // coin sekmesine + ürünsüz sıfırla. (URL deep-link yolu ayrı; doğrudan link korunur.)
   const openShop = () => { setShopTab('coin'); setShopProduct(null); setShopOpen(true) }
   const [luckyWheelOpen, setLuckyWheelOpen] = useState(false) // Şans Çarkı modali
-  const [diceSlotOpen, setDiceSlotOpen] = useState(false) // Zar Slotu modali
   const [excusesOpen, setExcusesOpen] = useState(false) // Bahane Makinesi modali (salt eğlence)
   const [kizOpen, setKizOpen] = useState(false) // Kız Tavlası oyun sayfasi (ayri kural motoru)
   const [checkerShopOpen, setCheckerShopOpen] = useState(false) // Pul Tasarimlari (checker) sayfasi
@@ -1646,8 +1643,6 @@ export default function App() {
         ? 'siparislerim'
       : luckyWheelOpen
         ? 'sans-carki'
-        : diceSlotOpen
-          ? 'zar-slotu'
         : excusesOpen
           ? 'bahane-makinesi'
         : kizOpen
@@ -1962,9 +1957,6 @@ export default function App() {
         }
         case 'sans-carki':
           setLuckyWheelOpen(true)
-          break
-        case 'zar-slotu':
-          setDiceSlotOpen(true)
           break
         case 'bahane-makinesi':
           setExcusesOpen(true)
@@ -3529,10 +3521,12 @@ export default function App() {
   // Küp CANLI (coin stake×küp×gammon ile ölçeklenir); cubeAvailability/shouldAutoRoll'a geçilir.
   const isMoneyGame = online && stakeRef.current > 0 && betPctRef.current === 0 && match.target <= 1
   // Otomatik Zar: bu maçta KÜP (katlama) var mı? Klasik değil + (para oyunu VEYA çok puanlı maç).
-  // Varsayılan: küpsüz 1-puanlıkta AÇIK, küplü maçta KAPALI. autoRollEff = menü geçişinin gösterdiği
-  // efektif değer (kullanıcı tercihi varsa o, yoksa akıllı varsayılan). Uyarı yalnız küplü maçta.
+  // autoRollEff = menünün gösterdiği EFEKTİF değer. Küpsüz maçta (1-puan/klasik-dışı küpsüz) oto-zar
+  // ARTIK koşulsuz çalışır (shouldAutoRoll: pref=false küpsüzde de atar) -> toggle DAİMA ON göster
+  // (yoksa "menü Kapalı diyor ama zar atıyor" çelişkisi). Küplü maçta tercih geçerli: autoRoll ?? false
+  // (varsayılan KAPALI; pref=true ile açıkça açılır). Uyarı yalnız küplü maçta (autoRollWarn=cubeInPlay).
   const cubeInPlay = !match.classic && (isMoneyGame || match.target > 1)
-  const autoRollEff = autoRoll ?? !cubeInPlay
+  const autoRollEff = cubeInPlay ? (autoRoll ?? false) : true
 
   // Oynadigin online macin IZLEME linkini adres cubugunda goster: /izle/<KOD>. Kopyalanip
   // paylasilinca baskalari maci canli izler. replaceState -> geri tusu/yeniden-baglanmayi bozmaz.
@@ -4316,6 +4310,8 @@ export default function App() {
   // (mount'ta bir kez bağlanır) güncel maç durumuyla flush edebilsin diye.
   const flushLogRef = useRef<(final: boolean, keepalive?: boolean) => void>(() => {})
   flushLogRef.current = flushMatchLog
+  // Havuz araması açık mı (mm_waiting veya eşleşme bekleniyor) -> pagehide'da seeker'ı iptal etmek için.
+  seekingRef.current = room?.status === 'mm_waiting' || awaitingMatchRef.current
 
   // turnsPlayed'i ref'e yansit (commitTurn aninda ortak sira degeri icin).
   useEffect(() => {
@@ -4435,6 +4431,13 @@ export default function App() {
     const onHide = () => {
       const rec = gameRecordRef.current
       if (rec && !rec.done && rec.events.length > 0) flushLogRef.current(false, true)
+      // HAYALET-SEEKER ÖNLEME: havuz araması açıkken sekme kapatma/mobil arka plan/çökme ->
+      // keepalive ile seeker'ı İPTAL et (in-app geçiş handler'ları bu yolları yakalamaz). Sunucu
+      // no-contest void'i yedek kalsa da ghost maç HİÇ başlamasın (rakip boşa oturmasın).
+      if (seekingRef.current) {
+        seekingRef.current = false
+        cancelMatchmake({ keepalive: true }).catch(() => {})
+      }
     }
     const onVis = () => {
       if (document.visibilityState === 'hidden') onHide()
@@ -10162,17 +10165,6 @@ export default function App() {
           >
             <Icon name="spinner-ball" size={24} />
           </Button>
-          {/* Zar Slotu: Şans Çarkı'nın yanında, üst barda slot (kiraz) ikonuyla (sol menüden taşındı) */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="[&_svg]:size-[24px]!"
-            onClick={() => goPage(() => setDiceSlotOpen(true))}
-            title={t('ds.menu')}
-            aria-label={t('ds.menu')}
-          >
-            <Icon name="slot" size={24} />
-          </Button>
           {/* Mesajlar + Bildirimler tek ikonda: okunmamış mesaj + bildirim toplamı rozette */}
           <Button
             variant="ghost"
@@ -10532,7 +10524,6 @@ export default function App() {
     setTeamsArg(null)
     setShopOpen(false)
     setLuckyWheelOpen(false)
-    setDiceSlotOpen(false)
     setExcusesOpen(false)
     setKizOpen(false)
     setCheckerShopOpen(false)
@@ -10693,7 +10684,6 @@ export default function App() {
       }),
     onShop: () => goPage(openShop),
     onLuckyWheel: () => goPage(() => setLuckyWheelOpen(true)),
-    onDiceSlot: () => goPage(() => setDiceSlotOpen(true)),
     onExcuses: () => goPage(() => setExcusesOpen(true)),
     onKiz: () => goPage(() => setKizOpen(true)),
     onCheckers: () => (!user ? requireLogin() : goPage(() => setCheckerShopOpen(true))),
@@ -10768,7 +10758,6 @@ export default function App() {
     teams: menuProps.onTeams,
     leaderboard: menuProps.onLeaderboard,
     luckywheel: menuProps.onLuckyWheel,
-    diceslot: menuProps.onDiceSlot,
     excuses: menuProps.onExcuses,
     kiz: menuProps.onKiz,
     checkers: menuProps.onCheckers,
@@ -11185,7 +11174,6 @@ export default function App() {
     teamsOpen ||
     shopOpen ||
     luckyWheelOpen ||
-    diceSlotOpen ||
     excusesOpen ||
     kizOpen ||
     productsOpen ||
@@ -11708,6 +11696,7 @@ export default function App() {
           <LeagueView
             myId={user?.id ?? null}
             premium={premium}
+            isAdmin={!!user?.is_admin}
             seasonId={leagueSeasonId}
             onRequireLogin={() => setShowAuth(true)}
             onRequirePremium={() => setMemOpen(true)}
@@ -11762,16 +11751,6 @@ export default function App() {
           titleOverride={menuTitle('luckywheel')}
           loggedIn={!!user}
           onClose={() => setLuckyWheelOpen(false)}
-          onRequireLogin={() => setShowAuth(true)}
-          onCoinsChange={(c) => setUser((u) => (u ? { ...u, coins: c } : u))}
-          onUser={(su) => setUser(su)}
-        />
-      )}
-      {diceSlotOpen && (
-        <DiceSlot
-          titleOverride={menuTitle('diceslot')}
-          loggedIn={!!user}
-          onClose={() => setDiceSlotOpen(false)}
           onRequireLogin={() => setShowAuth(true)}
           onCoinsChange={(c) => setUser((u) => (u ? { ...u, coins: c } : u))}
           onUser={(su) => setUser(su)}

@@ -426,6 +426,13 @@ export default function LuckyWheel({ loggedIn, onClose, onRequireLogin, onCoinsC
                             </div>
                           ) : null}
                           {!isNoPrize && <div className="lw-win-sub">{t('lw.rewardAdded')}</div>}
+                          {/* Hak kalmadi + yeni hak bekleniyor: kapatma butonunun ustunde geri sayim
+                              (bos odul "Sansini Tekrar Dene" penceresi dahil; dolunca load() tazeler). */}
+                          {!canSpin && nextFree && (
+                            <div className="lw-win-sub">
+                              {t('lw.nextFree')}: <Countdown target={nextFree} className="lw-cd" onExpire={load} />
+                            </div>
+                          )}
                           {result.type === 'FREE_SPIN' && remaining > 0 ? (
                             <Button onClick={spinAgain}>
                               <Icon name="refresh" size={16} /> {t('lw.spinAgain')}
@@ -453,6 +460,12 @@ export default function LuckyWheel({ loggedIn, onClose, onRequireLogin, onCoinsC
                   ) : isPaidNext ? (
                     <>
                       {t('lw.spinFor', { n: spinCost })} <Icon name="coin" size={16} />
+                    </>
+                  ) : remaining <= 0 && nextFree ? (
+                    // Ücretsiz hak bitti + ödemeli seçenek yok: buton pasif, üstünde yeni hakka
+                    // geri sayım (dolunca load() ile tazelenip tekrar aktifleşir).
+                    <>
+                      {t('lw.nextFree')}: <Countdown target={nextFree} className="lw-cd" onExpire={load} />
                     </>
                   ) : (
                     <>{t('lw.spin')}</>

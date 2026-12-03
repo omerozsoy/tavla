@@ -18,7 +18,7 @@ class ForfeitGammonValueTest extends TestCase
     {
         $a = User::factory()->create(['coins' => 5000, 'coins_reserved' => 4800]);
         $b = User::factory()->create(['coins' => 5000, 'coins_reserved' => 4800]);
-        Room::create([
+        $room = Room::create([
             'code' => 'FGV01', 'p1_token' => 'tok1', 'p1_user_id' => $a->id, 'p1_name' => 'A',
             'p2_token' => 'tok2', 'p2_user_id' => $b->id, 'p2_name' => 'B',
             'status' => 'playing', 'stake' => 100, 'bet_pct' => 0, 'target' => 1, 'version' => 1, 'settled' => false,
@@ -26,6 +26,15 @@ class ForfeitGammonValueTest extends TestCase
             'server_match' => ['done' => false, 'target' => 1, 'score' => ['white' => 0, 'black' => 0],
                 'cube' => ['value' => $cube, 'owner' => null, 'pending' => null], 'crawford' => false],
         ]);
+        // Derin (gammon/backgammon) pozisyon = GERÇEKTEN oynanmış maç -> authoritative match_moves.
+        // Sentetik state'e kaybedenin (black) katılımını yaz: terk = DODGE (gerçek forfeit), ghost-seeker
+        // DEĞİL -> ghost-seeker kalkanı (colorPlayed) bunu haksızca no-contest'e indirmesin.
+        foreach ([['white', [4, 2], '24/20 13/11'], ['black', [3, 1], '24/21 13/12']] as [$pl, $d, $n]) {
+            \App\Models\MatchMove::create([
+                'room_id' => $room->id, 'room_code' => 'FGV01', 'game_no' => 1, 'seq' => 0, 'ord' => 0,
+                'player' => $pl, 'kind' => 'move', 'dice' => $d, 'notation' => $n,
+            ]);
+        }
 
         return [$a, $b];
     }

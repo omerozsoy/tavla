@@ -443,6 +443,9 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
                 ? m.opponent_delta
                 : (!isBot(oppName) && m.delta ? -m.delta : null)
               const oppRating = m.opponent_rating_after ?? m.opponent_rating
+              // Analiz var mı (alt düğmelerle AYNI koşul): yoksa PR/şans rozetleri de gösterilmez
+              // ("analiz yok" dediği maçta rakibin PR'ı çıkıyordu — kullanıcı direktifi: hiçbiri).
+              const analyzed = m.has_log && !noAnalysis.has(m.id)
               return (
                 <div
                   key={i}
@@ -465,11 +468,11 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
                                 değer; Snowie yalnız gnubg overall hatası tam 0 iken yazar) -> GÖSTER. */}
                             {(() => {
                               const oppPr = m.opponent_gnubg_pr ?? null
-                              return oppPr != null ? (
+                              return analyzed && oppPr != null ? (
                                 <span className={`mh-prc ${prCls(oppPr)}`}>PR {oppPr.toFixed(1)}</span>
                               ) : null
                             })()}
-                            {oppLuck && (
+                            {analyzed && oppLuck && (
                               <span className={`mh-luck ${oppLuck.pos ? 'good' : 'bad'}`} title={t('mh.dLuck')}>
                                 <Icon name="dice" size={13} /> {oppLuck.text}
                               </span>
@@ -512,11 +515,11 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
                                 pr==gnubg_pr ama ayrışırsa tek-kaynak korunur). */}
                             {(() => {
                               const myPr = m.gnubg_pr ?? m.pr ?? null
-                              return myPr != null ? (
+                              return analyzed && myPr != null ? (
                                 <span className={`mh-prc ${prCls(myPr)}`}>PR {myPr.toFixed(1)}</span>
                               ) : null
                             })()}
-                            {selfLuck && (
+                            {analyzed && selfLuck && (
                               <span className={`mh-luck ${selfLuck.pos ? 'good' : 'bad'}`} title={t('mh.dLuck')}>
                                 <Icon name="dice" size={13} /> {selfLuck.text}
                               </span>
@@ -569,7 +572,7 @@ export default function MatchAnalytics({ onClose, myName, myAvatar, initialMatch
                           <span className="mh-stat-v">{m.coins_after}</span>
                         </div>
                       )}
-                      {m.has_log && !noAnalysis.has(m.id) ? (
+                      {analyzed ? (
                         <div className="mh-actions">
                           <Button
                             variant="outline"

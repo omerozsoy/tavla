@@ -45,6 +45,19 @@ servis edilir (tek domain). Genel proje kuralları için kök `../CLAUDE.md`.
 ## Bakım komutları (`app/Console/Commands`)
 Backfill/heal/audit için zengin komut seti var (`tavla:cube-pr-rescore`, `gnubg-pr-heal`, `careerpr:rebuild`, `*:backfill`, `audit:*` ...). Backfill resumable'dır — yarıda kesme, relaunch devam ettirir.
 
+## Video eğitim döngüsü (web-entegre, self-improving)
+- Video Analiz → **İncele** (VideoReview) düzeltmesi = eğitim etiketi: `VideoAnalysisController::correct`
+  `review_status='labeled'` yazar (+ `trained_at=null`). `VideoJob::scopeTrainReady` = labeled & aktarılmamış.
+- Admin **"Video Eğitim"** Filament sayfası (`VideoEgitim`): "Crop Üret" → `ExportVideoLabelsJob` →
+  `tavla:video-labels-export` (`VideoLabelExporter` → `scripts/video_build_crops.py`); "Yeniden Eğit" →
+  `RetrainPointReaderJob` → `tavla:video-retrain` (`PointReaderRetrainer` → `scripts/video_retrain.py`
+  train+eval + `video_install_onnx.py`). **Regresyon kalkanı:** aday onnx canlıdan kötü/eşik-altı → KURULMAZ.
+- Ağır işler **`training` kuyruğu** (WithoutOverlapping 'video-training') — ⚠ worker provizyonu gerek
+  (systemd/supervisor, `deploy.sh` kopyalamaz). Python köprüler env-driven: `TRAIN_POINTREADER`,
+  `RECOGNITION_ONNX`, `RECOGNITION_RESTART_CMD`, `YENIMODEL_PATH`.
+- Lokal `yenimodel/label_server.py` (:8750) **EMEKLİ** (üretim düzeltmeleri web'den); ML eğitim kodu/korpus KORUNUR.
+- Plan/tasarım: `docs/superpowers/plans/2026-12-02-video-egitim-dongusu.md`.
+
 ## Çalışma kuralları
 - Bug = kök neden: fonksiyonu düzeltmeden önce TÜM çağıranlarını ara (symptom değil paylaşılan noktada tek guard).
 - "Düzeldi" demeden önce ilgili `php artisan test --filter=...` ile doğrula.

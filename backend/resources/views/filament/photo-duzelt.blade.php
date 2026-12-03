@@ -60,6 +60,9 @@
         mineDark: @js($this->photographerDark),
         brush: 'me',
         zoom: false,
+        rot: 0,
+        dragging: false,
+        lastPaint: null,
         d0: ((@js($this->pos['dice'] ?? []))[0] || 0),
         d1: ((@js($this->pos['dice'] ?? []))[1] || 0),
         mag(i) { return Math.abs(this.pos.points?.[i] || 0) },
@@ -80,6 +83,23 @@
         clearBoard() { this.pos.points = Array(24).fill(0); this.pos.bar = { white: 0, black: 0 }; this.sync() },
         barV(k) { return this.pos.bar?.[k] || 0 },
         bar(k, d) { if (!this.pos.bar) this.pos.bar = { white: 0, black: 0 }; this.pos.bar[k] = Math.max(0, Math.min(15, this.barV(k) + d)); this.sync() },
+        paintBar(k) { this.bar(k, this.brush === 'erase' ? -1 : 1) },
+        // Sürükle-boya (fare + DOKUNMATİK): basınca başla + o noktayı boya; sürüklerken parmağın/imlecin
+        // altındaki elemanı elementFromPoint ile bul (dokunmatikte pointerenter gelmez) → yeni noktaya bir taş.
+        releaseCap(ev) { try { if (ev && ev.target && ev.pointerId != null) ev.target.releasePointerCapture(ev.pointerId) } catch (e) {} },
+        paintStart(i, ev) { this.releaseCap(ev); this.dragging = true; this.lastPaint = i; this.paint(i) },
+        paintBarStart(k, ev) { this.releaseCap(ev); this.dragging = true; this.lastPaint = 'bar:' + k; this.paintBar(k) },
+        dragMove(ev) {
+            if (!this.dragging) return
+            if (ev.preventDefault) ev.preventDefault()
+            const el = document.elementFromPoint(ev.clientX, ev.clientY)
+            if (!el || !el.getAttribute) return
+            const pt = el.getAttribute('data-pt')
+            if (pt !== null) { const i = Number(pt); if (i !== this.lastPaint) { this.lastPaint = i; this.paint(i) } return }
+            const bk = el.getAttribute('data-bar')
+            if (bk) { const tok = 'bar:' + bk; if (tok !== this.lastPaint) { this.lastPaint = tok; this.paintBar(bk) } }
+        },
+        endDrag() { this.dragging = false; this.lastPaint = null },
         syncDice() { this.pos.dice = [Number(this.d0), Number(this.d1)].filter(x => x >= 1 && x <= 6); this.sync() },
         setTurn(t) { this.pos.turn = t; this.sync() },
         // YÖN: Ben (fotoğrafçı/Sen) hangi renk? Recognition yanlışsa tüm sen/rakip ATAMASI terstir
@@ -124,7 +144,7 @@
         },
         // Düzeltilmiş konumu Livewire $pos'una deferred yaz (Kaydet action commit'inde uçar).
         sync() { this.$wire.set('pos', this.pos, false) }
-    }">
+    }" @pointerup.window="endDrag()" @pointercancel.window="endDrag()">
 
     {{-- Yön (Ben hangi renk?) + Fırça --}}
     <div class="fd-card" style="display:flex;flex-direction:column;gap:10px">
@@ -150,10 +170,11 @@
     <div class="fd-grid">
         <div style="display:flex;flex-direction:column;gap:10px">
             <div style="position:relative;cursor:zoom-in" @click="zoom=true" title="Büyütmek için tıkla">
-                <img src="{{ $photoUrl }}" alt="" class="fd-photo"/>
+                <img src="{{ $photoUrl }}" alt="" class="fd-photo" :style="{transform: 'rotate('+rot+'deg)'}"/>
                 <span style="position:absolute;right:8px;bottom:8px;background:rgba(15,23,42,.78);color:#fff;font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;display:inline-flex;align-items:center;gap:5px;pointer-events:none">🔍 Büyüt (zar)</span>
             </div>
             <div class="fd-row" style="gap:7px">
+                <button type="button" class="fd-chip" @click="rot=(rot+90)%360">↻ Çevir (90°)</button>
                 <span class="fd-read">Zar okudu: <b>{{ count($readDice) ? implode('-', $readDice) : '—' }}</b></span>
                 <span class="fd-read">Küp okudu: <b>{{ $readCubeLabel }}</b></span>
             </div>
@@ -161,7 +182,8 @@
 
         <div style="display:flex;flex-direction:column;align-items:center;gap:4px">
             <svg viewBox="0 0 {{ $W }} {{ $H }}" role="img" aria-label="Düzeltme tahtası" class="fd-board"
-                style="background:#1b2730;border-radius:10px;touch-action:manipulation">
+                @pointermove="dragMove($event)"
+                style="background:#1b2730;border-radius:10px;touch-action:none">
                 <rect x="0" y="0" width="{{ $W }}" height="{{ $H }}" rx="8" fill="#1b2730"/>
                 <rect x="{{ $W / 2 - $barW / 2 }}" y="0" width="{{ $barW }}" height="{{ $H }}" fill="#0f1720"/>
                 @foreach ([['top', true], ['bot', false]] as [$half, $isTop])
@@ -185,7 +207,7 @@
                             font-weight="700" x-show="mag({{ $idx }}) > 5" x-text="mag({{ $idx }})"
                             :fill="(pos.points[{{ $idx }}]>0) !== mineDark ? '#333' : '#fff'" style="pointer-events:none"/>
                         <rect x="{{ $x - $pw / 2 }}" y="{{ $isTop ? 0 : $H / 2 }}" width="{{ $pw }}" height="{{ $H / 2 }}"
-                            fill="transparent" style="cursor:pointer" @click="paint({{ $idx }})"/>
+                            fill="transparent" style="cursor:pointer" data-pt="{{ $idx }}" @pointerdown="paintStart({{ $idx }}, $event)"/>
                     @endfor
                 @endforeach
                 @php
@@ -204,6 +226,11 @@
                     x-show="barV('black') > 5" x-text="barV('black')" :fill="mineDark ? '#333' : '#fff'" style="pointer-events:none"/>
                 <text x="{{ $barCx }}" y="{{ $barSenCy(4) + 3.5 }}" font-size="9" text-anchor="middle" font-weight="700"
                     x-show="barV('white') > 5" x-text="barV('white')" :fill="mineDark ? '#fff' : '#333'" style="pointer-events:none"/>
+                {{-- Bara tıkla → kırık pul ekle (Taş Sil fırçasıyla azalt): üst-orta=Rakip, alt-orta=Sen --}}
+                <rect x="{{ $W / 2 - $barW / 2 }}" y="0" width="{{ $barW }}" height="{{ $H / 2 }}"
+                    fill="transparent" style="cursor:pointer" data-bar="black" @pointerdown="paintBarStart('black', $event)"/>
+                <rect x="{{ $W / 2 - $barW / 2 }}" y="{{ $H / 2 }}" width="{{ $barW }}" height="{{ $H / 2 }}"
+                    fill="transparent" style="cursor:pointer" data-bar="white" @pointerdown="paintBarStart('white', $event)"/>
             </svg>
 
             {{-- Bar / Sıra / Zar / Küp --}}
@@ -282,7 +309,7 @@
         <div x-show="zoom" x-cloak @click="zoom=false" @keydown.escape.window="zoom=false"
             style="position:fixed;inset:0;z-index:9999;background:rgba(2,6,23,.92);display:flex;align-items:center;justify-content:center;padding:24px;cursor:zoom-out"
             x-transition.opacity>
-            <img src="{{ $photoUrl }}" alt="" style="max-width:96vw;max-height:92vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.6)"/>
+            <img src="{{ $photoUrl }}" alt="" :style="{transform: 'rotate('+rot+'deg)'}" style="max-width:96vw;max-height:92vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.6)"/>
             <button type="button" @click.stop="zoom=false" aria-label="Kapat"
                 style="position:fixed;top:18px;right:22px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;cursor:pointer;line-height:1">✕</button>
         </div>

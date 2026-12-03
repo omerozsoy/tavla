@@ -4,6 +4,7 @@ import './fonts.css' // self-hosted Google Fonts (Spectral+Outfit); 3. taraf fon
 import './index.css'
 import App from './App.tsx'
 import DevVideoReview from './ui/DevVideoReview.tsx' // DEV: ?dev=vr ile VideoReview harness
+import LocalVideoReview from './ui/LocalVideoReview.tsx' // DEV: ?local=vr ile LOKAL video düzelt (label_server 8750)
 // shadcn/ui + Tailwind katmani App.css'ten SONRA yuklenir (utility'ler oncelikli olsun)
 import './shadcn.css'
 import { LangProvider } from './i18n.tsx'
@@ -67,12 +68,19 @@ function reportRootError(label: string, error: unknown, info?: { componentStack?
 }
 
 const __devVR = import.meta.env.DEV && new URLSearchParams(location.search).get('dev') === 'vr'
+const __localVR = import.meta.env.DEV && new URLSearchParams(location.search).get('local') === 'vr'
 
 createRoot(document.getElementById('root')!, {
   onUncaughtError: (error, info) => reportRootError('REACT UNCAUGHT', error, info),
   onCaughtError: (error, info) => reportRootError('REACT CAUGHT', error, info),
 }).render(
-  __devVR ? (
+  __localVR ? (
+    <StrictMode>
+      <LangProvider>
+        <LocalVideoReview />
+      </LangProvider>
+    </StrictMode>
+  ) : __devVR ? (
     <StrictMode>
       <LangProvider>
         <DevVideoReview />
