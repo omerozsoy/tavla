@@ -95,12 +95,12 @@ export function shouldAutoRoll(
   isMoney = false,
   pref?: boolean | null,
 ): boolean {
-  // Kullanıcı oto-zarı KAPATTI (pref=false): HER tur elle at — küp kararı olmayan turlarda DA
-  // (ölü küp / küp rakipte / 1-puan / Crawford / barda kesin dans). "Kapalı kapalıdır" (kullanıcı
-  // direktifi 2026-12-02: "otomatikten çıkardım ama hâlâ oto atıyor"). Eskiden bu suppress YALNIZ
-  // canDouble iken geçerliydi (gözlem #38945) -> rakip küpü aldıktan sonra / Crawford oyununda /
-  // ölü küpte anahtar KAPALI olsa bile oto-atıyordu. Artık KAPALI = koşulsuz elle.
-  if (pref === false) return false
+  // KAPALI tercih (pref=false): yalnız GERÇEKTEN katlama imkânı olan turda elle at — küp kararını
+  // koruman için. Katlama mümkün DEĞİLSE (küpsüz 1-puan / Crawford / ölü küp / rakip küpü tutuyor /
+  // ilk el) "kapalı"nın anlamı yoktur -> oto-at. Böylece pref=false, akıllı-varsayılan (pref=null) ile
+  // AYNI davranır (kullanıcı kararı 2026-12-03: "1-puanlık maçta katlama yok ama oto-zar atmıyor").
+  // (2026-12-02'deki koşulsuz-kapalı YALNIZ küpsüz turlar için gevşetildi; o günkü asıl bug=hydrate
+  // clobber'dı, o fix duruyor. Küplü maçta KAPALI yine elle — aşağıdaki pref!==true dalı sağlar.)
   // KUP TEKLIF EDEBILIYORSAM oto-zar YOK (kullanici direktifi) — AMA kullanıcı pref=true ile açıkça
   // istediyse küp fırsatını atlayıp oto-atmaya razıdır (menüdeki uyarı bunu belirtir).
   if (pref !== true && turnsPlayed > 0 && canDouble(m, turn, false, isMoney)) return false

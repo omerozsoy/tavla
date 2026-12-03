@@ -3509,10 +3509,12 @@ export default function App() {
   // Küp CANLI (coin stake×küp×gammon ile ölçeklenir); cubeAvailability/shouldAutoRoll'a geçilir.
   const isMoneyGame = online && stakeRef.current > 0 && betPctRef.current === 0 && match.target <= 1
   // Otomatik Zar: bu maçta KÜP (katlama) var mı? Klasik değil + (para oyunu VEYA çok puanlı maç).
-  // Varsayılan: küpsüz 1-puanlıkta AÇIK, küplü maçta KAPALI. autoRollEff = menü geçişinin gösterdiği
-  // efektif değer (kullanıcı tercihi varsa o, yoksa akıllı varsayılan). Uyarı yalnız küplü maçta.
+  // autoRollEff = menünün gösterdiği EFEKTİF değer. Küpsüz maçta (1-puan/klasik-dışı küpsüz) oto-zar
+  // ARTIK koşulsuz çalışır (shouldAutoRoll: pref=false küpsüzde de atar) -> toggle DAİMA ON göster
+  // (yoksa "menü Kapalı diyor ama zar atıyor" çelişkisi). Küplü maçta tercih geçerli: autoRoll ?? false
+  // (varsayılan KAPALI; pref=true ile açıkça açılır). Uyarı yalnız küplü maçta (autoRollWarn=cubeInPlay).
   const cubeInPlay = !match.classic && (isMoneyGame || match.target > 1)
-  const autoRollEff = autoRoll ?? !cubeInPlay
+  const autoRollEff = cubeInPlay ? (autoRoll ?? false) : true
 
   // Oynadigin online macin IZLEME linkini adres cubugunda goster: /izle/<KOD>. Kopyalanip
   // paylasilinca baskalari maci canli izler. replaceState -> geri tusu/yeniden-baglanmayi bozmaz.

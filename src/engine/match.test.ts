@@ -270,27 +270,38 @@ describe('Otomatik Zar kullanıcı tercihi (pref)', () => {
     expect(shouldAutoRoll(m, WHITE, turnsPlayed, undefined, false)).toBe(false) // varsayılan
     expect(shouldAutoRoll(m, WHITE, turnsPlayed, undefined, false, true)).toBe(true) // kullanıcı açtı
   })
-  it('pref=false: KAPALI daima elle at — küp kararı olmayan turlarda DA (kullanıcı direktifi 2026-12-02)', () => {
-    // Gerçek küp fırsatı: pref=false elle attırır.
+  // Kullanıcı kararı 2026-12-03: "1-puanlık maçta katlama yok ama oto-zar atmıyor". KAPALI (pref=false)
+  // yalnız GERÇEK küp kararı olan turda elle attırır (küp fırsatını koruman için); katlama imkânı
+  // olmayan turlarda (1-puan/ölü-küp/rakip-küpünde) yine oto-atar -> pref=null ile AYNI. (2026-12-02'nin
+  // koşulsuz-kapalı davranışı yalnız küpsüz turlar için gevşetildi; o günkü asıl fix=hydrate clobber duruyor.)
+  it('pref=false: GERÇEK küp fırsatı olan turda elle at (küp kararı korunur)', () => {
     const live = newMatch(7)
     expect(canDouble(live, WHITE, false)).toBe(true)
     expect(shouldAutoRoll(live, WHITE, turnsPlayed, undefined, false, false)).toBe(false)
-    // Küpsüz 1-puanlık: katlama yok ama KAPALI daima elle at (eskiden oto-atardı — şikayet).
-    expect(shouldAutoRoll(newMatch(1), WHITE, turnsPlayed, undefined, false, false)).toBe(false)
-    // Ölü küp (3'lük maç, küp 4, skor 0-0): 4>=3 -> DEAD_CUBE; KAPALI yine elle at.
+  })
+  it('pref=false: KÜPSÜZ turlarda (katlama yok) yine oto-atar', () => {
+    // Küpsüz 1-puanlık: katlama yok -> oto-at.
+    expect(shouldAutoRoll(newMatch(1), WHITE, turnsPlayed, undefined, false, false)).toBe(true)
+    // Ölü küp (3'lük maç, küp 4, skor 0-0): 4>=3 -> DEAD_CUBE -> teklif yok -> oto-at.
     const dead = { ...newMatch(3), cube: { value: 4, owner: 'white' as const } }
     expect(canDouble(dead, WHITE, false)).toBe(false)
-    expect(shouldAutoRoll(dead, WHITE, turnsPlayed, undefined, false, false)).toBe(false)
-    // Rakip küpü tutuyor (NOT_CUBE_OWNER): KAPALI yine elle at.
+    expect(shouldAutoRoll(dead, WHITE, turnsPlayed, undefined, false, false)).toBe(true)
+    // Rakip küpü tutuyor (NOT_CUBE_OWNER) -> teklif edemem -> oto-at.
     const oppCube = { ...newMatch(7), cube: { value: 2, owner: 'black' as const } }
     expect(canDouble(oppCube, WHITE, false)).toBe(false)
-    expect(shouldAutoRoll(oppCube, WHITE, turnsPlayed, undefined, false, false)).toBe(false)
+    expect(shouldAutoRoll(oppCube, WHITE, turnsPlayed, undefined, false, false)).toBe(true)
   })
-  it('pref=false: barda tamamen kapalı (kesin dans) olsa DA elle at', () => {
+  it('pref=false: küpsüz + barda tamamen kapalı (kesin dans) -> oto-at (pref=null ile aynı)', () => {
     const s = emptyBoard()
     s.bar.white = 1
     for (let i = 18; i <= 23; i++) s.points[i] = -2 // tüm girişler kapalı -> kesin dans
-    // KAPALI iken dans bile olsa oto-atma: "Zar At" butonu çıksın (kapalı kapalıdır).
+    expect(shouldAutoRoll(newMatch(1), WHITE, turnsPlayed, s, false, false)).toBe(true)
+  })
+  it('pref=false: küpsüz + barda bir giriş AÇIK -> elle (bar nüansı, pref=null ile aynı)', () => {
+    const s = emptyBoard()
+    s.bar.white = 1
+    for (let i = 18; i <= 23; i++) s.points[i] = -2
+    s.points[20] = -1 // bir giriş açık -> girebilirim
     expect(shouldAutoRoll(newMatch(1), WHITE, turnsPlayed, s, false, false)).toBe(false)
   })
   it('pref=null/undefined: mevcut varsayılan AYNEN korunur', () => {
