@@ -10,8 +10,8 @@ use Tests\TestCase;
 
 /**
  * BotMoveService Faz-6: analyzeBot yönlendirme testleri.
- * motor_bot=true  → yalnız motor foreground havuzu (8200); gnubg (8092) HİÇ çağrılmaz.
- * motor_bot=false → mevcut gnubg davranışı (bit-for-bit regresyon).
+ * motor_bot='all'  → yalnız motor foreground havuzu (8200); gnubg (8092) HİÇ çağrılmaz.
+ * motor_bot='off'  → mevcut gnubg davranışı (bit-for-bit regresyon).
  */
 class BotMoveServiceMotorTest extends TestCase
 {
@@ -50,11 +50,11 @@ class BotMoveServiceMotorTest extends TestCase
     }
 
     /**
-     * flag on → bot motor havuzundan (8200) hamle seçer; gnubg (8092) çağrılmaz.
+     * flag 'all' → bot motor havuzundan (8200) hamle seçer; gnubg (8092) çağrılmaz.
      */
     public function test_flag_on_bot_uses_motor_pool(): void
     {
-        config()->set('gnubg.motor_bot', true);
+        config()->set('gnubg.motor_bot', 'all');
 
         Http::fake([
             'validator.test/legal-moves' => Http::response(['moves' => [
@@ -70,7 +70,12 @@ class BotMoveServiceMotorTest extends TestCase
             '127.0.0.1:8092/analyze' => Http::response('gnubg-must-not-be-called', 500),
         ]);
 
-        $chosen = $this->service()->chooseSteps($this->state(), $this->sm(), 10);
+        $svc = $this->service();
+        fwrite(STDERR, "\n##DBG motor_bot=".json_encode(config('gnubg.motor_bot'))
+            ." motor_url=".json_encode(config('gnubg.motor_url'))
+            ." gnubg_url=".json_encode(config('gnubg.url'))
+            ." fg=".json_encode(app(\App\Services\GnuBg\GnuBgClient::class)->motorForegroundBases())."##\n");
+        $chosen = $svc->chooseSteps($this->state(), $this->sm(), 10);
 
         // Motor hint'ini kullandı: moveB seçildi (ilk hint)
         $this->assertSame($this->moveB, $chosen);
@@ -81,11 +86,11 @@ class BotMoveServiceMotorTest extends TestCase
     }
 
     /**
-     * flag on + motor down → BotUnavailableException; gnubg'ye düşmez.
+     * flag 'all' + motor down → BotUnavailableException; gnubg'ye düşmez.
      */
     public function test_flag_on_motor_down_throws_bot_unavailable(): void
     {
-        config()->set('gnubg.motor_bot', true);
+        config()->set('gnubg.motor_bot', 'all');
 
         Http::fake([
             'validator.test/legal-moves' => Http::response(['moves' => [
@@ -108,11 +113,11 @@ class BotMoveServiceMotorTest extends TestCase
     }
 
     /**
-     * flag off → mevcut gnubg davranışı korunur (8092 çağrılır, motor çağrılmaz).
+     * flag 'off' → mevcut gnubg davranışı korunur (8092 çağrılır, motor çağrılmaz).
      */
     public function test_flag_off_bot_uses_gnubg(): void
     {
-        config()->set('gnubg.motor_bot', false);
+        config()->set('gnubg.motor_bot', 'off');
 
         Http::fake([
             'validator.test/legal-moves' => Http::response(['moves' => [
