@@ -37,12 +37,14 @@ class CareerPrService
     /** Career PR hesabina dahil maçlarin sorgusu (tek kaynak). */
     public function eligibleMatches(int $userId)
     {
+        $decCol = config('gnubg.motor_career') ? 'motor_pr_decisions' : 'pr_decisions';
+
         return MatchResult::where('user_id', $userId)
             ->real()                          // yapay zeka (match_type='ai') HARIÇ
             ->whereNotNull('room_code')       // insan/online maç -> tüm bot (pvb) maçlari HARIÇ
             // MİN-KARAR KAPISI: < MIN_PR_DECISIONS kararlı maçlar PR gürültüsü (2-3 kararda 300+) ->
             // career toplamına GİRMEZ (tek maç ekranında da PR'ları null = "—").
-            ->where('pr_decisions', '>=', AnalysisOrchestrator::MIN_PR_DECISIONS)
+            ->where($decCol, '>=', AnalysisOrchestrator::MIN_PR_DECISIONS)
             // HAVUZ kariyer: havuz kaybı hesaplanabilen maçlar — pr_equity_lost (review-yazımı) VEYA
             // otoriter pooled gnubg_pr (fallback: gnubg_pr×pr_decisions/500). gnubg analizi olan maçlar.
             ->where(fn ($q) => $q->whereNotNull('pr_equity_lost')->orWhereNotNull('gnubg_pr'))
@@ -59,17 +61,21 @@ class CareerPrService
     /** Bir oyuncunun aggregate Career PR degerlerini maçlarindan YENIDEN hesapla + kaydet. */
     public function recalc(User $user): void
     {
-        // KARİYER PR = OTORİTER maç gnubg_pr'ının (gnubg "Snowie error rate" = XG-birebir) KARAR-AĞIRLIKLI
-        // ortalaması: Σ(gnubg_pr × pr_decisions) / Σpr_decisions. (match PR'larinin DÜZ ortalaması DEĞİL;
-        // uzun/çok-kararli maçlar dogal olarak daha agir.) NOT: eskiden Σpr_equity_lost/Σpr_decisions×1000
-        // ile türetiliyordu ama pr_equity_lost/pr_decisions parse'ı güvenilmezdi (gnubg Snowie'yi yeniden
-        // üretmiyordu, ~2x şişiriyordu) -> artık doğrudan otoriter gnubg_pr değeri kullanılır. KÜP kariyeri
-        // da gnubg_cube_pr ağırlıklı (≥MIN_CAREER_CUBE_DECISIONS). 'dec' MariaDB rezerve -> alias 'decs'.
+        // KARİYER PR = OTORİTER maç PR'ının KARAR-AĞIRLIKLI ortalaması:
+        // Σ(prCol × decCol) / ΣdecCol. Kaynak kolonu motor_career bayrağına göre seçilir:
+        // false (varsayılan) → gnubg_pr/pr_decisions; true → motor_pr/motor_pr_decisions.
+        // motor_pr NULL olan maçlar whereNotNull ile dışlanır (zehir yok).
+        // KÜP kariyeri hep gnubg_cube_pr ağırlıklı (motor küp PR henüz üretilmiyor).
+        // 'dec' MariaDB rezerve → alias 'decs'.
+        $motorCareer = (bool) config('gnubg.motor_career');
+        $prCol  = $motorCareer ? 'motor_pr'           : 'gnubg_pr';
+        $decCol = $motorCareer ? 'motor_pr_decisions' : 'pr_decisions';
+
         $agg = $this->eligibleMatches($user->id)
-            ->whereNotNull('gnubg_pr')
+            ->whereNotNull($prCol)
             ->selectRaw(
-                'COALESCE(SUM(gnubg_pr * pr_decisions),0) as pr_wsum, '
-                .'COALESCE(SUM(pr_decisions),0) as decs, COUNT(*) as m, '
+                "COALESCE(SUM({$prCol} * {$decCol}),0) as pr_wsum, "
+                ."COALESCE(SUM({$decCol}),0) as decs, COUNT(*) as m, "
                 .'COALESCE(SUM(CASE WHEN gnubg_cube_pr IS NOT NULL THEN gnubg_cube_pr * cube_decisions ELSE 0 END),0) as cube_wsum, '
                 .'COALESCE(SUM(CASE WHEN gnubg_cube_pr IS NOT NULL THEN cube_decisions ELSE 0 END),0) as cube_wtot, '
                 .'COALESCE(SUM(cube_decisions),0) as cube_decs'

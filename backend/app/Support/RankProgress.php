@@ -31,18 +31,22 @@ class RankProgress
      */
     public static function forUser(User $user): array
     {
+        $motorCareer = (bool) config('gnubg.motor_career');
+        $prCol  = $motorCareer ? 'motor_pr'           : 'gnubg_pr';
+        $decCol = $motorCareer ? 'motor_pr_decisions' : 'pr_decisions';
+
         $rows = app(CareerPrService::class)->eligibleMatches($user->id)
-            ->whereNotNull('gnubg_pr')
+            ->whereNotNull($prCol)
             ->whereNotNull('match_length')
-            ->get(['match_length', 'gnubg_pr', 'pr_decisions']);
+            ->get(['match_length', $prCol, $decCol]);
 
         $totalEp = 0;
         $wsum = 0.0;
         $wdec = 0;
         foreach ($rows as $r) {
             $totalEp += (int) $r->match_length;
-            $dec = (int) $r->pr_decisions;
-            $wsum += (float) $r->gnubg_pr * $dec;
+            $dec = (int) $r->{$decCol};
+            $wsum += (float) $r->{$prCol} * $dec;
             $wdec += $dec;
         }
 

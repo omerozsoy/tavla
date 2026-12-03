@@ -88,6 +88,14 @@ return [
     // değerlendirme gnubg_pr'a döner; var olan pr_rating_bonus'lar idempotency ile korunur).
     'motor_rating' => (bool) env('GNUBG_MOTOR_RATING', false),
 
+    // --- MOTOR CAREER (Faz 5b) ---------------------------------------------------------------
+    // true → CareerPrService (career_pr) + RankProgress (window_pr → rank_key) motor_pr /
+    // motor_pr_decisions kolonlarını okur (gnubg_pr / pr_decisions yerine). motor_pr NULL olan
+    // maçlar career/rank hesabından DIŞLANIR (whereNotNull). ÖNKOŞUL: motor_shadow_admin_only=false
+    // ve backfill tamamlanmış (motor_pr dolu olmayan maçlar rank'ı bozar; diff komutu ile doğrula).
+    // Geri al: false → bir sonraki recalc gnubg kaynaklarına döner; rank hemen düzelir.
+    'motor_career' => (bool) env('GNUBG_MOTOR_CAREER', false),
+
     // --- MOTOR SHADOW (Faz 3) ----------------------------------------------------------------
     // Yeni TavlaTV motorunun PR'ını gnubg ile paralel (shadow) hesapla; gösterilen PR DEĞIŞMEZ.
     // motor_shadow=true + motorHeavyBases() boş değil (motor_url VEYA motor_heavy_urls dolu) -> kapı; motor_shadow_admin_only=true ise yalnız admin maçları.
