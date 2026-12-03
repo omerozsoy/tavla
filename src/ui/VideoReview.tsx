@@ -427,7 +427,12 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
                     onDragEnd={() => setDragRow(null)}
                   >
                     <span className="vr-grip" title="sürükleyip sırala">⠿</span>
-                    <i className={`vr-dot vr-dot--${turn.p === 'B' ? 'b' : 'w'}`} />
+                    <button
+                      type="button"
+                      className={`vr-dot vr-dotbtn vr-dot--${turn.p === 'B' ? 'b' : 'w'}`}
+                      title="rengi çevir (beyaz↔siyah) — reader yanlış okuduysa"
+                      onClick={(e) => { e.stopPropagation(); patch(index, { p: turn.p === 'W' ? 'B' : 'W' }) }}
+                    />
                     {editing === index ? (
                       <span className="vr-edit">
                         <input className="vr-in vr-in--d" value={turn.d ?? ''} placeholder="zar"

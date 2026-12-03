@@ -37,7 +37,7 @@
 /* 3 panel: liste | video | board. Video ve board AYNI satırda -> aynı yükseklik. */
 .vr-panels {
   display: grid;
-  grid-template-columns: 340px 1fr 1fr;
+  grid-template-columns: 420px 1fr 1fr;
   gap: 0.9rem;
   flex: 1;
   min-height: 0;
@@ -70,6 +70,9 @@
 .vr-dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block; margin: 0 0.35rem; vertical-align: middle; }
 .vr-dot--w { background: #e0392b; }
 .vr-dot--b { background: #d6d9df; border: 1px solid #b4b8c0; }
+.vr-dotbtn { padding: 0; cursor: pointer; flex: none; }
+.vr-dotbtn.vr-dot--w { border: 1px solid #c22; }
+.vr-dotbtn:hover { box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.4); }
 
 .vr-game-sep {
   font-size: 0.78rem; color: #6b7280; font-weight: 700; letter-spacing: 0.02em;
@@ -111,7 +114,7 @@
 .vr-row--sel .vr-die { border-color: rgba(255, 255, 255, 0.5); }
 .vr-m { color: #2b2d33; font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vr-edit { flex: 1; display: flex; gap: 0.35rem; }
-.vr-in { border: 1px solid var(--vr-line); border-radius: 7px; padding: 0.25rem 0.4rem; font-size: 0.84rem; }
+.vr-in { border: 1px solid var(--vr-line); border-radius: 7px; padding: 0.25rem 0.4rem; font-size: 0.84rem; color: #2b2d33; background: #fff; }
 .vr-in--d { width: 3.4rem; }
 .vr-in--m { flex: 1; }
 .vr-actions { display: inline-flex; gap: 0.1rem; opacity: 0; transition: opacity 0.12s; }
