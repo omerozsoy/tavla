@@ -71,10 +71,17 @@ class BotMoveServiceMotorTest extends TestCase
         ]);
 
         $svc = $this->service();
-        fwrite(STDERR, "\n##DBG motor_bot=".json_encode(config('gnubg.motor_bot'))
-            ." motor_url=".json_encode(config('gnubg.motor_url'))
-            ." gnubg_url=".json_encode(config('gnubg.url'))
-            ." fg=".json_encode(app(\App\Services\GnuBg\GnuBgClient::class)->motorForegroundBases())."##\n");
+        try {
+            $chosen = $svc->chooseSteps($this->state(), $this->sm(), 10);
+            fwrite(STDERR, "\n##DBG chosen=".json_encode($chosen)."##\n");
+        } catch (\Throwable $e) {
+            fwrite(STDERR, "\n##DBG ex=".get_class($e).':'.$e->getMessage()."##\n");
+        }
+        $rec = \Illuminate\Support\Facades\Http::recorded();
+        fwrite(STDERR, "\n##DBG2 reqcount=".count($rec)." ".json_encode(array_map(
+            fn ($p) => [$p[0]->url(), $p[1] ? $p[1]->status() : null, substr((string) ($p[1] ? $p[1]->body() : ''), 0, 60)],
+            $rec
+        ))."##\n");
         $chosen = $svc->chooseSteps($this->state(), $this->sm(), 10);
 
         // Motor hint'ini kullandı: moveB seçildi (ilk hint)
