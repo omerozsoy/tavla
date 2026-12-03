@@ -128,4 +128,61 @@ class MotorCareerSourceTest extends TestCase
 
         $this->assertEqualsWithDelta(2.0, $prog['window_pr'], 0.01);
     }
+
+    // ── Test 6 (RANK-CRITICAL): motor-only maç (gnubg_pr=null, pr_equity_lost=null) ──────────
+    // flag ON → career_pr hesaplanmalı (≈2.0); flag OFF → dışlanmalı (career_pr null).
+    public function test_motor_only_match_included_under_flag_excluded_off(): void
+    {
+        $svc = app(CareerPrService::class);
+
+        // --- FLAG ON ---
+        config(['gnubg.motor_career' => true]);
+        $u1 = $this->user();
+        // motor-only: gnubg_pr=null, pr_equity_lost=null, motor_pr dolu
+        $mr1 = MatchResult::create([
+            'user_id'        => $u1->id,
+            'won'            => true,
+            'opponent_rating' => 1500,
+            'rating_before'  => 1500,
+            'rating_after'   => 1500,
+            'delta'          => 0,
+            'match_length'   => 5,
+            'match_type'     => 'match',
+            'pr'             => 2.0,
+            'room_code'      => 'MO'.(++$this->room),
+            'pr_equity_lost' => null,
+            'pr_decisions'   => null,
+        ]);
+        $mr1->forceFill(['gnubg_pr' => null, 'motor_pr' => 2.0, 'motor_pr_decisions' => 10])->save();
+
+        $svc->recalc($u1->refresh());
+        $u1->refresh();
+        $this->assertNotNull($u1->career_pr, 'motor_career=true: motor-only maç career_pr oluşturmalı');
+        $this->assertEqualsWithDelta(2.0, (float) $u1->career_pr, 0.001);
+        $this->assertSame(1, (int) $u1->career_pr_matches);
+
+        // --- FLAG OFF ---
+        config(['gnubg.motor_career' => false]);
+        $u2 = $this->user();
+        $mr2 = MatchResult::create([
+            'user_id'        => $u2->id,
+            'won'            => true,
+            'opponent_rating' => 1500,
+            'rating_before'  => 1500,
+            'rating_after'   => 1500,
+            'delta'          => 0,
+            'match_length'   => 5,
+            'match_type'     => 'match',
+            'pr'             => 2.0,
+            'room_code'      => 'MO'.(++$this->room),
+            'pr_equity_lost' => null,
+            'pr_decisions'   => null,
+        ]);
+        $mr2->forceFill(['gnubg_pr' => null, 'motor_pr' => 2.0, 'motor_pr_decisions' => 10])->save();
+
+        $svc->recalc($u2->refresh());
+        $u2->refresh();
+        $this->assertNull($u2->career_pr, 'motor_career=false: gnubg verisi yok → career_pr null olmalı');
+        $this->assertSame(0, (int) $u2->career_pr_matches);
+    }
 }

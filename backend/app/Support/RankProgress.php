@@ -10,8 +10,8 @@ use App\Services\CareerPrService;
  * iki türetilmiş değeri hesaplar: PR ve toplam EP (tecrübe).
  *
  *  - EP (tecrübe) = Σ match_length (rütbe-geçerli maçlar). Kademe "min EP" kapısı bununla.
- *  - PR           = TEK PR: tüm geçerli maçlarda karar-ağırlıklı otoriter gnubg_pr:
- *                   Σ(gnubg_pr × pr_decisions) / Σ pr_decisions. CareerPrService (profil "Kariyer PR")
+ *  - PR           = TEK PR: tüm geçerli maçlarda karar-ağırlıklı otoriter PR (motor_career bayrağına göre
+ *                   motor_pr|gnubg_pr): Σ(prCol × decCol) / Σ decCol. CareerPrService (profil "Kariyer PR")
  *                   ile AYNI formül + AYNI maç kümesi -> profil ve rütbe BİREBİR aynı PR'ı gösterir
  *                   ("tek PR"). Pencere/yakın-dönem AYRIMI YOKTUR (eskiden son N EP penceresi vardı;
  *                   kaldırıldı ki profildeki sayı ile rütbedeki sayı farklı çıkmasın).

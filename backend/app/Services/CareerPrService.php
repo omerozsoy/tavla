@@ -37,7 +37,8 @@ class CareerPrService
     /** Career PR hesabina dahil maçlarin sorgusu (tek kaynak). */
     public function eligibleMatches(int $userId)
     {
-        $decCol = config('gnubg.motor_career') ? 'motor_pr_decisions' : 'pr_decisions';
+        $motorCareer = (bool) config('gnubg.motor_career');
+        $decCol = $motorCareer ? 'motor_pr_decisions' : 'pr_decisions';
 
         return MatchResult::where('user_id', $userId)
             ->real()                          // yapay zeka (match_type='ai') HARIÇ
@@ -45,9 +46,12 @@ class CareerPrService
             // MİN-KARAR KAPISI: < MIN_PR_DECISIONS kararlı maçlar PR gürültüsü (2-3 kararda 300+) ->
             // career toplamına GİRMEZ (tek maç ekranında da PR'ları null = "—").
             ->where($decCol, '>=', AnalysisOrchestrator::MIN_PR_DECISIONS)
-            // HAVUZ kariyer: havuz kaybı hesaplanabilen maçlar — pr_equity_lost (review-yazımı) VEYA
-            // otoriter pooled gnubg_pr (fallback: gnubg_pr×pr_decisions/500). gnubg analizi olan maçlar.
-            ->where(fn ($q) => $q->whereNotNull('pr_equity_lost')->orWhereNotNull('gnubg_pr'))
+            // HAVUZ kariyer: kaynak motor_career bayrağına göre seçilir.
+            // motor_career=true  → motor_pr dolu maçlar (motor analizi).
+            // motor_career=false → pr_equity_lost (review-yazımı) VEYA gnubg_pr (otoriter fallback).
+            ->where(fn ($q) => $motorCareer
+                ? $q->whereNotNull('motor_pr')
+                : $q->whereNotNull('pr_equity_lost')->orWhereNotNull('gnubg_pr'))
             // PUANSIZ maçlar (rated=false: puansız arkadaş odası / friendly 24h limiti aşımı) kariyer PR'a
             // ve PR sıralamasına GİRMEZ; PR'ları yalnız o maçın analizinde görünür. Eski satırlar
             // migration varsayılanıyla rated=true -> geçmiş havuz değişmez.
@@ -89,7 +93,7 @@ class CareerPrService
         $cubeWtot = (int) ($agg->cube_wtot ?? 0);
         $cubeDec = (int) ($agg->cube_decs ?? 0);
 
-        $pr = $poolDec > 0 ? $prWsum / $poolDec : null; // karar-ağırlıklı otoriter gnubg_pr ortalaması
+        $pr = $poolDec > 0 ? $prWsum / $poolDec : null; // karar-ağırlıklı otoriter PR (kaynak: motor_career bayrağına bağlı motor_pr|gnubg_pr)
         $cubePr = ($cubeDec >= self::MIN_CAREER_CUBE_DECISIONS && $cubeWtot > 0) ? $cubeWsum / $cubeWtot : null;
 
         // $fillable kisitli -> forceFill (bkz filament-user-forcefill).
