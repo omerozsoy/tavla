@@ -205,6 +205,80 @@ git commit -m "feat(motor-faz6): BotMoveService 3 analyze cagrisi -> analyzeBot 
 
 ---
 
+### Task 3: admin-scoping — bayrak `off|admin|all` + `useMotor` resolver
+
+**Amaç:** motor-bot'u admin-only test edilebilir yap (kullanıcı "test first, sonra herkes" kuralı). `motor_bot` bool→`off|admin|all`; `admin`→yalnız insanı `is_admin` olan bot maçı motora.
+
+**Files:**
+- Modify: `backend/config/gnubg.php` (`motor_bot` → string `off|admin|all`, default `off`)
+- Modify: `backend/app/Services/GnuBg/GnuBgClient.php` (`analyzeBot` imzası → `(array, bool $useMotor)`, saf router; config-okuması KALKAR)
+- Modify: `backend/app/Services/BotMoveService.php` (private `useMotor(?int)` resolver; `chooseSteps`/`chooseCube` `?int $humanUserId`; 3 analyzeBot çağrısı `$useMotor` geçer)
+- Modify: `backend/app/Http/Controllers/RoomController.php` (5457 chooseSteps, 4867 + 5416 chooseCube → `$room->p1_user_id` geç)
+- Modify: `backend/app/Console/Commands/TourneyBots.php` (543 chooseSteps → `null` geç)
+- Test: `backend/tests/Feature/MotorBotAnalyzeTest.php` (analyzeBot bool router'a göre güncelle) + yeni `backend/tests/Feature/MotorBotAdminScopeTest.php`
+
+**Interfaces:**
+- `GnuBgClient::analyzeBot(array $position, bool $useMotor): ?array` — `!$useMotor`→`$this->analyze()` (gnubg); aksi→motor foreground (`motorForegroundBases()`, shuffle, boş→`Log::warning('bot.motor-no-bases')`+null, `tryAnalyze`). gnubg fallback YOK.
+- `BotMoveService::chooseSteps(array $state, array $sm, int $level, ?int $humanUserId = null)` + `chooseCube(..., ?int $humanUserId = null)` (mevcut imzaya trailing param — çağıranlar güncellenir).
+- private `BotMoveService::useMotor(?int $humanUserId): bool` — `off`→false; `all`→true; `admin`→`$humanUserId && User::whereKey($humanUserId)->where('is_admin',true)->exists()`.
+
+- [ ] **Step 1: Failing testler**
+
+`MotorBotAdminScopeTest` (Http::fake + config()->set + User factory):
+```php
+// admin mode + human is_admin → motor (8200), gnubg(8092) vurulmaz
+public function test_admin_mode_admin_human_uses_motor(): void
+// config motor_bot='admin'; $admin=User::factory()->create(['is_admin'=>true]); bot room p1=$admin;
+// chooseSteps(..., $admin->id) → Http::assertSent 8200, assertNotSent 8092.
+
+// admin mode + human NON-admin → gnubg (motor ASLA)
+public function test_admin_mode_regular_human_uses_gnubg(): void
+// $u=User::factory()->create(['is_admin'=>false]); chooseSteps(..., $u->id)
+// → Http::assertSent 8092, assertNotSent 8200.  [KRİTİK invariant]
+
+// all mode → motor (humanId null olsa bile)
+public function test_all_mode_uses_motor_even_without_human(): void
+// motor_bot='all'; chooseSteps(..., null) → 8200, assertNotSent 8092.
+
+// off mode → gnubg (admin human olsa bile)
+public function test_off_mode_uses_gnubg(): void
+// motor_bot='off'; admin human → 8092, assertNotSent 8200.
+
+// admin mode + humanId null (turnuva) → gnubg
+public function test_admin_mode_no_human_uses_gnubg(): void
+// motor_bot='admin'; chooseSteps(..., null) → 8092, assertNotSent 8200.
+```
+`MotorBotAnalyzeTest` güncelle: artık `analyzeBot($pos, true)` / `analyzeBot($pos, false)` (config okumaz). flag-off→`false`→gnubg; flag-on→`true`→motor; `true`+boş-havuz→null+warning; `true`+motor-down→null (gnubg yok). (Mevcut 4 testin config-kurulumu → bool argümana çevrilir.)
+
+- [ ] **Step 2: Run — FAIL**
+
+Run: `cd backend && php artisan test --filter=MotorBotAdminScopeTest` → FAIL (useMotor yok / analyzeBot tek-arg).
+
+- [ ] **Step 3: Implement**
+
+1. config: `'motor_bot' => env('GNUBG_MOTOR_BOT', 'off')` (string).
+2. `analyzeBot(array $position, bool $useMotor)`: başta `if (! $useMotor) return $this->analyze($position);` — gerisi mevcut motor-dalı (motorForegroundBases + boş→warning+null + tryAnalyze). Config-okuması SİLİNİR.
+3. `BotMoveService`: private `useMotor(?int $humanUserId): bool` (yukarıdaki mantık; `App\Models\User`). `chooseSteps`/`chooseCube` imzasına `?int $humanUserId = null`; metod başında `$useMotor = $this->useMotor($humanUserId);` hesapla; 3 `$this->gnubg->analyzeBot($pos)` → `analyzeBot($pos, $useMotor)`.
+4. RoomController 5457/4867/5416: çağrılara `$room->p1_user_id` ekle. TourneyBots 543: `null` ekle (default; açıkça yaz).
+
+- [ ] **Step 4: Run — PASS**
+
+Run: `cd backend && php artisan test --filter=MotorBotAdminScopeTest` ve `--filter=MotorBotAnalyzeTest` → PASS.
+
+- [ ] **Step 5: Regresyon**
+
+Run: `cd backend && php artisan test --filter=BotMoveServiceTest` ve `--filter=BotMoveServiceMotorTest`
+Expected: PASS. BotMoveServiceMotorTest (Task 2) `chooseSteps` çağrıları `$humanUserId` olmadan (default null) — `motor_bot='all'`/`'admin'` kurgularına göre güncellenmesi gerekebilir (flag artık string). Gerekirse o testlerin config'ini `'all'`'a çevir (humanId'siz motor için).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add backend/config/gnubg.php backend/app/Services/GnuBg/GnuBgClient.php backend/app/Services/BotMoveService.php backend/app/Http/Controllers/RoomController.php backend/app/Console/Commands/TourneyBots.php backend/tests/Feature/MotorBotAnalyzeTest.php backend/tests/Feature/MotorBotAdminScopeTest.php
+git commit -m "feat(motor-faz6): bot motor-bayragi off|admin|all — admin-scoped test (herkes YALNIZ kullanici onayiyla)"
+```
+
+---
+
 ## Operasyonel (kod değil — aktivasyon, kullanıcı yapar)
 
 - Test öncesi motor foreground havuzu 8201-8203 ayağa (şu an yalnız 8200): `deploy/provision-tavlatv-motor.sh` N-instance. Tek maç testi için 8200 tek başına yeter; çok-maç yüküne çıkmadan havuzu tamamla.

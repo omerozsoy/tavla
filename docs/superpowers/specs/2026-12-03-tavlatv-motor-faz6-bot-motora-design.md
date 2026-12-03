@@ -141,6 +141,26 @@ vurulduğunu kanıtlar. Motor config'i boş bırakılırsa test yanıltıcı "ge
 - Http::fake base ayrımı için motor vs gnubg URL pattern'i (config değerlerinden).
 - analyzeBot'un döngü-içi `shuffle`/failover detayının `analyze()` ile birebir paralelliği.
 
+## EK (2026-12-03, kullanıcı): admin-scoping — bayrak `off|admin|all`
+
+**Niyet:** Kullanıcı motor-botu ÖNCE kendi (admin) test etmek, SONRA onayıyla herkese açmak istiyor
+([[yeni-motor-once-kullanici-test-sonra-yayin-2026-12-03]]). Faz-6'nın global bool bayrağı bunu sağlamaz
+(açınca herkesin botu motora geçer). → Faz-4a `motor_authoritative` deseninin ikizi.
+
+**Kararlar (Faz-4a aynası):**
+- `config('gnubg.motor_bot')`: bool → **string `off|admin|all`** (`env('GNUBG_MOTOR_BOT','off')`). Default `off`.
+- **Admin = `is_admin` DB kolonu** (`MatchResult::involvesAdmin` + `EnsureAdmin` ile birebir; `isConfigAdmin`
+  zaten `is_admin && email∈ADMIN_EMAILS` alt-kümesi → `is_admin` yeterli + tutarlı).
+- **Uygunluk (`useMotor`):** `off`→false (gnubg); `all`→true (motor); `admin`→ bot maçının insanı
+  (`room.p1_user_id`; p2=sunucu botu) `is_admin` ise true, değilse false. İnsan yoksa (turnuva botu)
+  `admin`→false, `all`→true.
+- **`all`'a geçiş YALNIZ kullanıcı** ("herkes kullansın"). Claude `off`/`admin` kurar, `all`'a kendi GEÇMEZ.
+- **Kod şekli:** `GnuBgClient::analyzeBot(array $position, bool $useMotor): ?array` SAF ROUTER
+  (`!$useMotor`→`analyze()` gnubg; aksi→motor foreground-only + boş→null+warning). off/admin/all + admin
+  mantığı `BotMoveService`'e taşınır: private `useMotor(?int $humanUserId): bool`. `chooseSteps`/`chooseCube`
+  `?int $humanUserId = null` alır; 3 analyzeBot çağrısı hesaplanan `$useMotor`'u geçer. Çağıranlar:
+  RoomController (5457 chooseSteps, 4867/5416 chooseCube) → `$room->p1_user_id`; TourneyBots (543) → `null`.
+
 ## Operasyonel (kod değil — plana operasyon-adımı)
 
 - Test öncesi motor foreground havuzu 8201-8203 ayağa (şu an yalnız 8200). Provizyon script'i
