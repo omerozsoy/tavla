@@ -81,6 +81,13 @@ return [
     // 'all'   = HER maçta (herkese, Faz-4b) motor otoriter; motor-only, gnubg fallback YOK.
     'motor_authoritative' => env('GNUBG_MOTOR_AUTHORITATIVE', 'off'),
 
+    // --- MOTOR RATING (Faz 5a) ---------------------------------------------------------------
+    // true → PrRatingBonus ×2 ödülü gnubg_pr yerine motor_pr'ı okur; MotorShadowPrJob motor_pr
+    // yazıldıktan sonra bonus değerlendirmesini tetikler. ÖNKOŞUL: motor_shadow=true +
+    // motor_shadow_admin_only=false (motor_pr birikmelidir). Geri al: false (bir sonraki
+    // değerlendirme gnubg_pr'a döner; var olan pr_rating_bonus'lar idempotency ile korunur).
+    'motor_rating' => (bool) env('GNUBG_MOTOR_RATING', false),
+
     // --- MOTOR SHADOW (Faz 3) ----------------------------------------------------------------
     // Yeni TavlaTV motorunun PR'ını gnubg ile paralel (shadow) hesapla; gösterilen PR DEĞIŞMEZ.
     // motor_shadow=true + motorHeavyBases() boş değil (motor_url VEYA motor_heavy_urls dolu) -> kapı; motor_shadow_admin_only=true ise yalnız admin maçları.

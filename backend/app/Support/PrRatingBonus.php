@@ -25,10 +25,13 @@ class PrRatingBonus
             return;
         }
         try {
+            // Bayrak açıkken motor_pr'ı, kapalıyken gnubg_pr'ı kaynak olarak kullan.
+            $prCol = config('gnubg.motor_rating') ? 'motor_pr' : 'gnubg_pr';
+
             // Yalnız iki-hesaplı online maç (pvb/misafir/tek satır -> rakip PR'ı adil kıyaslanamaz: ödül yok).
             $rows = MatchResult::where('room_code', $roomCode)
                 ->where('user_id', '>', 0)
-                ->get(['id', 'user_id', 'won', 'rated', 'delta', 'rating_after', 'gnubg_pr', 'pr_rating_bonus']);
+                ->get(['id', 'user_id', 'won', 'rated', 'delta', 'rating_after', 'gnubg_pr', 'motor_pr', 'pr_rating_bonus']);
             if ($rows->count() !== 2) {
                 return;
             }
@@ -40,13 +43,13 @@ class PrRatingBonus
             if ($winner->pr_rating_bonus !== null) {
                 return; // zaten değerlendirildi (idempotent)
             }
-            if ($winner->gnubg_pr === null || $loser->gnubg_pr === null) {
-                return; // iki PR da hazır değil -> sonraki Snowie/heal denemesini bekle
+            if ($winner->{$prCol} === null || $loser->{$prCol} === null) {
+                return; // iki PR da hazır değil -> sonraki Snowie/motor denemesini bekle
             }
 
             $eligible = (bool) $winner->rated
                 && (int) $winner->delta > 0
-                && (float) $winner->gnubg_pr < (float) $loser->gnubg_pr;
+                && (float) $winner->{$prCol} < (float) $loser->{$prCol};
 
             $bonus = 0;
             if ($eligible && ($u = User::find($winner->user_id))) {
@@ -83,7 +86,8 @@ class PrRatingBonus
                 Log::info('PR rating bonus verildi (x2)', [
                     'room' => $roomCode, 'user' => $winner->user_id, 'bonus' => $bonus,
                     'live_applied' => ! $hasLater,
-                    'winner_pr' => $winner->gnubg_pr, 'loser_pr' => $loser->gnubg_pr,
+                    'pr_col' => $prCol,
+                    'winner_pr' => $winner->{$prCol}, 'loser_pr' => $loser->{$prCol},
                 ]);
             } else {
                 MatchResult::where('id', $winner->id)->update(['pr_rating_bonus' => 0]); // değerlendirildi, ödül yok

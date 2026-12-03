@@ -121,6 +121,11 @@ class MotorShadowPrJob implements ShouldQueue
 
                 MatchResult::where('id', $row->id)->update($upd);
             }
+            // motor_rating bayrağı açıksa döngü bittikten SONRA (tüm satırlar yazıldı) bonus tetikle.
+            // idempotency: AnalyzeMatchSnowieJob da apply() çağırır; pr_rating_bonus!==null guard absorbe eder.
+            if (! empty($mr->room_code) && config('gnubg.motor_rating')) {
+                \App\Support\PrRatingBonus::apply((string) $mr->room_code);
+            }
             Log::info('motor-shadow PR yazildi', ['id' => $mr->id, 'room' => $mr->room_code]);
         } catch (\Throwable $e) {
             Log::warning('motor-shadow PR yazimi hata (yok sayildi)', ['id' => $mr->id, 'err' => $e->getMessage()]);
