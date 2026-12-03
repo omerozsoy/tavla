@@ -75,7 +75,10 @@ function stepsFromNotation(player: Player, label: string): Step[] {
 
 // /moves -> turns + log. log entry'leri turns'a PARALEL (alignTurnsToLog 1:1). pos = o hamle ÖNCESİ
 // board: her oyun initialState()'ten başlar, her turun hamlesi SONRAKİ tur için board'u ilerletir.
-function build(raw: RawMove[]): { turns: VideoTurn[]; log: LogEntry[] } {
+// mirror: reader maçı 180° ters okuduysa (alt oyuncu yanlış renk + nokta etiketleri aynalı) tüm maçı
+// çevir. Renk O<->X VE mutlak noktalar 25-n (absToRel('X',..) tam bu 180° nokta dönüşümüdür) birlikte
+// döner -> board rengi, ok konumu, ok sahibi ve kaydedilen .mat hepsi tutarlı düzelir.
+function build(raw: RawMove[], mirror: boolean): { turns: VideoTurn[]; log: LogEntry[] } {
   const turns: VideoTurn[] = []
   const log: LogEntry[] = []
   let board = initialState()
@@ -83,28 +86,32 @@ function build(raw: RawMove[]): { turns: VideoTurn[]; log: LogEntry[] } {
   let parity = 0 // renk draft'ta yoksa tur-pariteyle (O,X,O,X...) — build_mat ile aynı
   for (const m of raw) {
     if (m.newgame) {
+      // ⚠ log'a NULL KOYMA: alignTurnsToLog log dizisindeki her entry'de e.game/e.player okur -> null patlar.
+      // Oyun sınırı turns[].k='end' ile işlenir (çıktıda null üretir); log YALNIZ gerçek hamle entry'leri içerir.
       turns.push({ p: 'W', m: '', d: '', t: m.t, k: 'end' })
-      log.push(null as unknown as LogEntry) // alignTurnsToLog 'end' turunda zaten null bekler
       board = initialState()
       game++
       parity = 0
       continue
     }
-    const color = m.color || (parity % 2 === 0 ? 'O' : 'X')
+    const color0 = m.color || (parity % 2 === 0 ? 'O' : 'X')
     parity++
+    const color = mirror ? (color0 === 'X' ? 'O' : 'X') : color0
     const p = colorToP(color)
     const player: Player = p === 'B' ? 'black' : 'white'
-    const mv = absToRel(color, m.mv || '') // MUTLAK -> oyuncu-göreli (VideoReview + /save_turns göreli bekler)
+    const srcMv = mirror ? absToRel('X', m.mv || '') : m.mv || '' // mirror: mutlak noktaları 180° aynala
+    const mv = absToRel(color, srcMv) // MUTLAK -> oyuncu-göreli (VideoReview + /save_turns göreli bekler)
     const d = zarToD(m.zar)
     const isCube = m.cube != null && !mv.trim()
     turns.push({ p, d, m: mv, t: m.t, ...(isCube ? { k: 'cube' } : {}) })
+    if (isCube) continue // küp turu: board ilerletmez + log (pos) gerekmez (grup kaymasını önle)
 
     const pos = cloneState(board)
     pos.turn = player
     log.push({ notation: mv, best: mv, loss: 0, pos, player, game, dice: d.split('').map(Number) })
 
-    // board'u SONRAKİ tur için ilerlet (küp/boş hamle board'u değiştirmez)
-    if (!isCube && mv.trim()) {
+    // board'u SONRAKİ tur için ilerlet (boş hamle board'u değiştirmez)
+    if (mv.trim()) {
       for (const step of stepsFromNotation(player, mv)) applyStep(board, step, player)
     }
   }
@@ -112,7 +119,12 @@ function build(raw: RawMove[]): { turns: VideoTurn[]; log: LogEntry[] } {
 }
 
 export default function LocalVideoReview() {
-  const [data, setData] = useState<{ turns: VideoTurn[]; log: LogEntry[]; names: string[]; matchLength: number } | null>(null)
+  const [raw, setRaw] = useState<RawMove[] | null>(null)
+  const [info, setInfo] = useState<{ matchLength: number; video: string } | null>(null)
+  const [names, setNames] = useState<[string, string]>(['Beyaz', 'Siyah']) // düzenlenebilir oyuncu isimleri
+  // Varsayılan AÇIK: gözlemlenen maçlar reader tarafından 180° ters okunuyor (alt oyuncu yanlış renk).
+  // Ters olmayan maçta "Yönü çevir" düğmesiyle kapat.
+  const [mirror, setMirror] = useState(true) // reader 180° ters okuduysa tüm maçı aynala (düğme)
   const [err, setErr] = useState<string | null>(null)
 
   // Üretimde App.tsx board temasını <html>'e uygular; bu minimal ağaçta yok -> 'standart' temayı uygula.
@@ -134,11 +146,12 @@ export default function LocalVideoReview() {
       try {
         const [rawR, infoR] = await Promise.all([fetch(`${BASE}/moves`), fetch(`${BASE}/match-info`)])
         if (!rawR.ok || !infoR.ok) throw new Error('istek başarısız')
-        const raw: RawMove[] = await rawR.json()
-        const info: { names?: string[]; matchLength?: number } = await infoR.json()
+        const rawJson: RawMove[] = await rawR.json()
+        const infoJson: { names?: string[]; matchLength?: number; video?: string } = await infoR.json()
         if (!alive) return
-        const { turns, log } = build(raw)
-        setData({ turns, log, names: info.names ?? ['Beyaz', 'Siyah'], matchLength: info.matchLength ?? 5 })
+        setRaw(rawJson)
+        setInfo({ matchLength: infoJson.matchLength ?? 5, video: infoJson.video ?? '' })
+        setNames([infoJson.names?.[0] ?? 'Beyaz', infoJson.names?.[1] ?? 'Siyah'])
       } catch {
         if (alive) setErr('label_server (8750) çalışmıyor mu? `python label_server.py` ile başlatın.')
       }
@@ -150,24 +163,32 @@ export default function LocalVideoReview() {
     const r = await fetch(`${BASE}/save_turns`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ turns }),
+      body: JSON.stringify({ turns, names }), // düzenlenmiş isimler .mat'e yazılsın
     })
     if (!r.ok) throw new Error('/save_turns başarısız')
   }
 
   if (err) return <div style={{ padding: 40, font: '16px system-ui', color: '#b00' }}>{err}</div>
-  if (!data) return <div style={{ padding: 40, font: '16px system-ui' }}>label_server (8750) yükleniyor…</div>
+  if (!raw || !info) return <div style={{ padding: 40, font: '16px system-ui' }}>label_server (8750) yükleniyor…</div>
+
+  const { turns, log } = build(raw, mirror)
 
   return (
     <div style={{ height: '100vh', background: '#eceef2', overflow: 'hidden' }}>
+      {/* mirror değişince VideoReview remount (turns yalnız mount'ta initial'dan alınır) */}
       <VideoReview
+        key={mirror ? 'mirror' : 'normal'}
         jobId={0}
-        turns={data.turns}
-        log={data.log}
-        names={data.names}
-        matchLength={data.matchLength}
+        turns={turns}
+        log={log}
+        names={names}
+        matchLength={info.matchLength}
+        videoName={info.video}
+        onNames={setNames}
         mediaUrlOverride={`${BASE}/video`}
         onSaveTurns={saveTurns}
+        onMirror={() => setMirror((v) => !v)}
+        mirrored={mirror}
         onClose={() => {}}
       />
     </div>

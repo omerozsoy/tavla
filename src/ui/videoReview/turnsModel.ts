@@ -21,6 +21,15 @@ export function swapPlayers(turns: VideoTurn[]): VideoTurn[] {
   return turns.map((t) => ({ ...t, p: t.p === 'W' ? 'B' : 'W' }))
 }
 
+// Bir turu `from` indeksinden `to` indeksine taşı (sürükle-sırala). Taşınan tur daima `to`'ya oturur.
+export function moveTurn(turns: VideoTurn[], from: number, to: number): VideoTurn[] {
+  if (from === to || from < 0 || to < 0 || from >= turns.length || to >= turns.length) return turns
+  const out = turns.slice()
+  const [item] = out.splice(from, 1)
+  out.splice(to, 0, item)
+  return out
+}
+
 export type GameGroup = { game: number; turns: { turn: VideoTurn; index: number }[] }
 
 // Turleri oyunlara böler (bir `k==='end'` turu o oyunu KAPATIR, sonraki tur yeni oyun).

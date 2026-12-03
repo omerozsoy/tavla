@@ -13,6 +13,7 @@ const keyOf = (game: number, player: 'white' | 'black', isCube: boolean): GroupK
 export function alignTurnsToLog(turns: VideoTurn[], log: LogEntry[]): (LogEntry | null)[] {
   const groups = new Map<GroupKey, LogEntry[]>()
   for (const e of log) {
+    if (!e) continue // defansif: log'da null/undefined entry (örn LocalVideoReview newgame) -> atla, patlama. Web log'unda null yok (davranış değişmez).
     const k = keyOf(e.game ?? 0, e.player === 'black' ? 'black' : 'white', !!e.cube)
     const g = groups.get(k)
     if (g) g.push(e)

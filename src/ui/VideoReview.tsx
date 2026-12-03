@@ -3,13 +3,14 @@ import type { PointerEvent as RPointerEvent, MouseEvent as RMouseEvent } from 'r
 import type { LogEntry } from './MatchReport'
 import { videoCorrect, videoMediaUrl, type VideoTurn } from '../api'
 import Board from './Board'
+import { MoveArrows } from './MatReview' // sitenin hamle-oku bileşeni (şeftali ok + hayalet pul + yığın/bar/mover)
 import { PIP_POS } from './Dice'
 import type { GameState, Player, Step } from '../engine/types'
 import { applyStep, singleDieSteps } from '../engine/moves'
 import { cloneState } from '../engine/board'
 import { pipCount } from '../engine/evaluate'
 import { alignTurnsToLog } from './videoReview/align'
-import { groupByGame, editTurn, insertTurn, deleteTurn, swapPlayers } from './videoReview/turnsModel'
+import { groupByGame, editTurn, insertTurn, deleteTurn, swapPlayers, moveTurn } from './videoReview/turnsModel'
 import { riskBand, rowLabel } from './videoReview/rowView'
 import { boardPosForTurn } from './videoReview/boardPos'
 import { seekTimeForTurn } from './videoReview/seek'
@@ -81,6 +82,18 @@ function applyNotation(base: GameState, m: string): GameState {
   return st
 }
 
+// SALT-GÖRSEL renk çevirme: beyaz<->siyah taşları ters göster (video ile eşleşsin). Hamle
+// indeksleri/oklar/kaydet DEĞİŞMEZ — yalnız Board'un çizdiği renk + pip etiketleri yer değiştirir.
+// (Transkripsiyon rengi videonun tersine çıkabiliyor; kullanıcı tek tıkla hizalar.)
+function negateState(s: GameState): GameState {
+  const n = cloneState(s)
+  n.points = n.points.map((p) => -p)
+  const bw = n.bar.white; n.bar.white = n.bar.black; n.bar.black = bw
+  const ow = n.off.white; n.off.white = n.off.black; n.off.black = ow
+  n.turn = n.turn === 'white' ? 'black' : 'white'
+  return n
+}
+
 // Zar string'i ("64", "44") -> değer dizisi. Çift ise 4 hamle (normal oyundaki gibi).
 function parseDiceVals(d: string): number[] {
   const v = (d || '').replace(/\D/g, '').split('').map(Number).filter((n) => n >= 1 && n <= 6)
@@ -99,11 +112,18 @@ type Props = {
   // web akisini (videoMediaUrl/videoCorrect) ATLAR. Yoksa davranis birebir eski web akisidir.
   mediaUrlOverride?: string
   onSaveTurns?: (turns: VideoTurn[]) => Promise<void>
+  // LOKAL mod: reader maçı 180° ters okuduysa (renk+nokta aynalı) tüm maçı veri düzeyinde aynala.
+  // Verilince "Yönü çevir" düğmesi bunu çağırır (board+ok+kaydet birlikte düzelir); görsel-negate DEĞİL.
+  onMirror?: () => void
+  mirrored?: boolean
+  // LOKAL mod: video dosya adı (başlıkta göster) + isim düzenleme geri-çağrısı (verilince isimler input olur).
+  videoName?: string
+  onNames?: (names: [string, string]) => void
 }
 
 // TrackGammon 1:1 3-panelli düzelt editörü. Sol = düzenlenebilir hamle listesi (turns kaynak,
 // log risk-annotasyon). Orta = senkron video (Task 6). Sağ = tahta (Task 5).
-export default function VideoReview({ jobId, turns: initial, log: initialLog, names, matchLength, onClose, mediaUrlOverride, onSaveTurns }: Props) {
+export default function VideoReview({ jobId, turns: initial, log: initialLog, names, matchLength, onClose, mediaUrlOverride, onSaveTurns, onMirror, mirrored, videoName, onNames }: Props) {
   const [turns, setTurns] = useState<VideoTurn[]>(initial)
   const [log, setLog] = useState<LogEntry[]>(initialLog)
   const [sel, setSel] = useState(0)
@@ -111,6 +131,7 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [flip, setFlip] = useState(false) // tahtayı 180° çevir (videoyla aynı yöne getir); sadece görsel
+  const [swapColors, setSwapColors] = useState(false) // beyaz<->siyah görsel çevir (video ile eşle); indeks/kaydet değişmez
   // TAP-to-move (PositionAnalyzer deseni): kaynak nokta/bar'a dokun -> tapFrom seçilir (vurgu),
   // ikinci dokunuş hedefe appendSubMove(from,to). Sürükleme olunca justDraggedRef=true -> sonraki
   // sentetik click bastırılır (çifte işlem yok). Hamle değişince seçim sıfırlanır (aşağıdaki effect).
@@ -118,6 +139,8 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
   // Zar-güdümlü hamle: zara tıkla (pickDie) -> pula tıkla -> o kadar hane oynat (normal oyun gibi).
   // pickDie null = otomatik sıradaki kullanılmamış zar. Hamle değişince/oynanınca null'a döner.
   const [pickDie, setPickDie] = useState<number | null>(null)
+  const [saved, setSaved] = useState(false) // lokal kaydet sonrası kısa "✓ Kaydedildi" onayı
+  const [dragRow, setDragRow] = useState<number | null>(null) // sürükle-sırala: taşınan satır indeksi
 
   // Re-run validation: düzenlenen turları gönder -> .mat yeniden + yeniden analiz -> log tazele.
   async function revalidate() {
@@ -127,6 +150,7 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
       if (onSaveTurns) {
         // LOKAL mod: gnubg yok -> yalniz turlari kaydet (.mat yaz). Log tazeleme yok.
         await onSaveTurns(turns)
+        setSaved(true); setTimeout(() => setSaved(false), 1800)
       } else {
         const r = await videoCorrect(jobId, turns)
         setLog(r.analysis?.log ?? [])
@@ -157,7 +181,7 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
   }, [sel, turns])
 
   // Başka hamleye geçince bekleyen tap-seçimini + zar seçimini bırak.
-  useEffect(() => { setTapFrom(null); setPickDie(null) }, [sel])
+  useEffect(() => { setTapFrom(null); setPickDie(null); editedSelRef.current = null }, [sel])
 
   const aligned = useMemo(() => alignTurnsToLog(turns, log), [turns, log])
   const groups = useMemo(() => groupByGame(turns), [turns])
@@ -182,11 +206,22 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
     ? diceVals.findIndex((v, i) => i >= usedCount && v === pickDie)
     : Math.min(usedCount, diceVals.length - 1)
 
+  // Seçili hamlenin adımları (site MoveArrows ile board'da ok çizilir). Düzeltince (turns/sel/m/flip) yenilenir.
+  const moveSteps = useMemo(
+    () => (dragReady && editPos ? stepsFromNotation(editPos.turn, turns[sel]?.m ?? '') : []),
+    [dragReady, editPos, turns, sel],
+  )
+  // Görsel renk-çevirme uygulanmış board (Board + pip + ok-mover bunu kullanır; indeks/kaydet editPos'tan).
+  const displayPos = useMemo(() => (editPos && swapColors ? negateState(editPos) : editPos), [editPos, swapColors])
+  const arrowMover: Player | null = editPos ? (swapColors ? (editPos.turn === 'white' ? 'black' : 'white') : editPos.turn) : null
+
   // Sürükle-bırak (PositionAnalyzer deseni): board sarmalayıcısında pointerdown capture. Basılan
   // taşın kaynağını (nokta/bar) ve rengini oku, ghost ile sürükle, bırakınca hedefi locFromPoint
   // ile çöz; from→to'yu oyuncu-perspektifli notasyona çevirip m'e "A/B" olarak ekle.
   const dragRef = useRef<{ from: number | 'bar'; ghost: HTMLDivElement | null; moved: boolean; x0: number; y0: number } | null>(null)
   const justDraggedRef = useRef(false)
+  // Seçili hamlede İLK düzeltme adımı var olan hamleyi siler (kullanıcı sıfırdan girer); sonrakiler ekler.
+  const editedSelRef = useRef<number | null>(null)
 
   const locFromPoint = (x: number, y: number): number | 'off' | null => {
     const el = document.elementFromPoint(x, y)
@@ -202,8 +237,10 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
     if (!editPos) return
     const me = editPos.turn
     const tok = `${toNote(from, me)}/${toNote(to, me)}`
+    const fresh = editedSelRef.current !== sel // bu seçimde ilk adım -> eski hamleyi sil, sıfırdan kur
+    editedSelRef.current = sel
     const cur = (turns[sel]?.m ?? '').trim()
-    const base = cur === '' || cur === '—' ? '' : cur
+    const base = fresh || cur === '' || cur === '—' ? '' : cur
     patch(sel, { m: base ? `${base} ${tok}` : tok })
   }
 
@@ -331,11 +368,15 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
   return (
     <div className="vr">
       <div className="vr-head">
-        <h1>Video Düzelt {matchLength ? `· ${matchLength} puan` : ''}</h1>
+        <h1>Video Düzelt {matchLength ? `· ${matchLength} puan` : ''}
+          {videoName && <span className="vr-video-name" title={videoName}>{videoName}</span>}
+        </h1>
         <span className="vr-head-actions">
           {err && <span className="vr-err">{err}</span>}
           <button type="button" className="vr-revalidate" disabled={busy} onClick={revalidate}>
-            {busy ? 'Analiz ediliyor…' : '↻ Re-run validation'}
+            {onSaveTurns
+              ? (busy ? 'Kaydediliyor…' : saved ? '✓ Kaydedildi' : '💾 Kaydet')
+              : (busy ? 'Analiz ediliyor…' : '↻ Re-run validation')}
           </button>
           <button type="button" className="vr-close" onClick={onClose}>Kapat</button>
         </span>
@@ -345,9 +386,22 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
         {/* SOL: düzenlenebilir hamle listesi */}
         <div className="vr-list">
           <div className="vr-names">
-            <span className="vr-name"><i className="vr-dot vr-dot--w" />{nameW}</span>
-            <button type="button" className="vr-swap" onClick={() => setTurns(swapPlayers)}>⇄ İsimleri değiştir</button>
-            <span className="vr-name">{nameB}<i className="vr-dot vr-dot--b" /></span>
+            {onNames ? (
+              <span className="vr-name"><i className="vr-dot vr-dot--w" />
+                <input className="vr-name-in" value={nameW} onChange={(e) => onNames([e.target.value, nameB])} />
+              </span>
+            ) : (
+              <span className="vr-name"><i className="vr-dot vr-dot--w" />{nameW}</span>
+            )}
+            <button type="button" className="vr-swap" onClick={() => setTurns(swapPlayers)} title="iki oyuncunun hamlelerini (renklerini) takas et">⇄ Taraf değiştir</button>
+            {onNames ? (
+              <span className="vr-name">
+                <input className="vr-name-in" value={nameB} onChange={(e) => onNames([nameW, e.target.value])} />
+                <i className="vr-dot vr-dot--b" />
+              </span>
+            ) : (
+              <span className="vr-name">{nameB}<i className="vr-dot vr-dot--b" /></span>
+            )}
           </div>
 
           {groups.map((g) => (
@@ -360,9 +414,19 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
                 return (
                   <div
                     key={index}
-                    className={`vr-row vr-row--${band}${sel === index ? ' vr-row--sel' : ''}`}
+                    className={`vr-row vr-row--${band}${sel === index ? ' vr-row--sel' : ''}${dragRow === index ? ' vr-row--drag' : ''}`}
                     onClick={() => setSel(index)}
+                    draggable={editing !== index}
+                    onDragStart={(e) => { setDragRow(index); e.dataTransfer.effectAllowed = 'move' }}
+                    onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      if (dragRow != null && dragRow !== index) { setTurns((ts) => moveTurn(ts, dragRow, index)); setSel(index) }
+                      setDragRow(null)
+                    }}
+                    onDragEnd={() => setDragRow(null)}
                   >
+                    <span className="vr-grip" title="sürükleyip sırala">⠿</span>
                     <i className={`vr-dot vr-dot--${turn.p === 'B' ? 'b' : 'w'}`} />
                     {editing === index ? (
                       <span className="vr-edit">
@@ -416,18 +480,22 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
               onDragStartCapture={(e) => e.preventDefault()}
             >
               <Board
-                state={editPos}
+                state={displayPos ?? editPos}
                 selectableFroms={NO_FROMS}
                 targets={NO_TARGETS}
                 selectedFrom={tapFrom}
                 onSelectFrom={() => {}}
                 onSelectTarget={() => {}}
                 onDragFrom={() => {}}
-                pipTop={pipCount(editPos, 'black')}
-                pipBottom={pipCount(editPos, 'white')}
+                pipTop={pipCount(displayPos ?? editPos, 'black')}
+                pipBottom={pipCount(displayPos ?? editPos, 'white')}
                 cube={{ value: 1, owner: null }}
                 flip={flip}
               />
+              {/* Seçili hamlenin okları — sitenin MoveArrows bileşeni (şeftali ok + hayalet pul + yığın/bar/mover).
+                  dep: sel/hamle/flip değişince (düzeltme DAHİL) yeniden ölç. mover: okların doğru taştan çıkması. */}
+              <MoveArrows steps={moveSteps} mover={arrowMover} dep={`${sel}:${turns[sel]?.m ?? ''}:${flip}:${swapColors}`} />
+
               {dragReady && diceVals.length > 0 && (
                 <div className="vr-dice-pick" aria-label="zar seç">
                   {diceVals.map((v, i) => {
@@ -456,6 +524,11 @@ export default function VideoReview({ jobId, turns: initial, log: initialLog, na
               )}
               <div className="vr-board-actions">
                 <button type="button" className="vr-endpos" onClick={() => setFlip((f) => !f)}>⟳ Tahtayı çevir</button>
+                {onMirror ? (
+                  <button type="button" className="vr-endpos" onClick={onMirror} title="maçı 180° aynala (reader ters okuduysa): renk+nokta+ok+kaydet birlikte düzelir">{mirrored ? '⇄ Yön: çevrildi' : '⇄ Yönü çevir'}</button>
+                ) : (
+                  <button type="button" className="vr-endpos" onClick={() => setSwapColors((s) => !s)} title="beyaz<->siyah görsel çevir (video ile eşle; indeks/kaydet değişmez)">{swapColors ? '⇄ Renk: ters' : '⇄ Renkleri çevir'}</button>
+                )}
                 {dragReady && (
                   <button type="button" className="vr-endpos" onClick={() => patch(sel, { m: '' })}>↺ Hamleyi temizle</button>
                 )}

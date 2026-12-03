@@ -14,7 +14,13 @@
   color: #1b1d22;
 }
 .vr-head { display: flex; align-items: center; justify-content: space-between; }
-.vr-head h1 { font-size: 1.05rem; font-weight: 600; margin: 0; color: #2b2d33; }
+.vr-head h1 { font-size: 1.05rem; font-weight: 600; margin: 0; color: #2b2d33; display: inline-flex; align-items: baseline; gap: 0.6rem; }
+.vr-video-name { font-size: 0.8rem; font-weight: 500; color: #6b7280; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vr-name-in {
+  border: 1px solid var(--vr-line); border-radius: 6px; padding: 0.2rem 0.4rem;
+  font-size: 0.9rem; font-weight: 600; color: #2b2d33; width: 8.5rem; background: #fff;
+}
+.vr-name-in:focus { outline: none; border-color: #2563eb; }
 .vr-head-actions { display: inline-flex; align-items: center; gap: 0.5rem; }
 .vr-revalidate {
   background: var(--vr-brand); color: #fff; border: none; border-radius: 9px;
@@ -75,6 +81,9 @@
   border: 1px solid transparent;
 }
 .vr-row:hover { background: #f4f6fa; }
+.vr-row--drag { opacity: 0.4; }
+.vr-grip { color: #c0c4cc; cursor: grab; font-size: 0.85rem; flex: none; user-select: none; line-height: 1; }
+.vr-row:active .vr-grip { cursor: grabbing; }
 .vr-row--sel { background: #2563eb; color: #fff; }
 .vr-row--sel .vr-m, .vr-row--sel .vr-d { color: #fff; }
 .vr-row--sel .vr-d { background: rgba(255, 255, 255, 0.22); }
@@ -120,6 +129,7 @@
    SADECE --board-h vermek tahtayı dev+basık yapar -> TÜM değişkenler şart. */
 .vr-board { container-type: inline-size; }
 .vr-board-wrap {
+  position: relative; /* .vr-arrows ok-overlay'i buna göre konumlanır */
   display: flex; flex-direction: column; gap: 0.6rem; height: 100%; min-height: 0;
   align-items: center; justify-content: center; width: 100%;
   --board-h: max(150px, min(calc((100cqw - 12px) / 1.52), calc(100vh - 200px)));
@@ -148,6 +158,8 @@
 .vr-video-ctrls button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .vr-board-wrap .board { flex: none; }
+/* Seçili hamlenin from→to okları: board üstünde, tıklama/sürüklemeyi engellemez. */
+.vr-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; overflow: visible; }
 /* Global .pt-numbers rengi KOYU tahta için beyazımsı -> krem/açık board'da okunmaz.
    Açık tema okunur mürekkebe çevir (.article-board-stage / .analyzer-board ile aynı). */
 .vr-board-wrap .pt-numbers { color: var(--muted, #5b616e); font-weight: 600; font-variant-numeric: tabular-nums; }
