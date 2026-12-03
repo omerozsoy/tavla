@@ -131,6 +131,35 @@ class MotorRatingBonusTest extends TestCase
     }
 
     /**
+     * ATOMİK CLAIM yarış testi: pr_rating_bonus zaten set edilmişse (concurrent job önce claim etti)
+     * ikinci apply() çağrısı users.rating'e DOKUNMAMALIDIR (çifte-bonus yarışı kapanır).
+     * AnalyzeMatchSnowieJob + MotorShadowPrJob eş zamanlı çağırınca yalnız biri canlı rating'i artırır.
+     */
+    public function test_second_apply_after_claim_does_not_double_apply(): void
+    {
+        config(['gnubg.motor_rating' => true]);
+
+        $w = $this->user('mw5', 1520);
+        $l = $this->user('ml5', 1480);
+        [$wid] = $this->room('MR5', $w, $l, 20,
+            winnerGnubg: 2.0, loserGnubg: 5.0,
+            winnerMotor: 2.0, loserMotor: 5.0,
+        );
+
+        // Concurrent job zaten claim etti: pr_rating_bonus=20, rating 1540'a taşındı.
+        MatchResult::where('id', $wid)->update(['pr_rating_bonus' => 20]);
+        $w->forceFill(['rating' => 1540])->save();
+
+        // İkinci job (ya da aynı job'ın yeniden tetiklenmesi) apply'ı çağırır.
+        PrRatingBonus::apply('MR5');
+
+        // Canlı rating DOKUNULMADI (1540'ta kalmalı, 1560 DEĞİL).
+        $this->assertSame(1540, (int) $w->fresh()->rating);
+        // pr_rating_bonus da değişmedi.
+        $this->assertSame(20, (int) MatchResult::find($wid)->pr_rating_bonus);
+    }
+
+    /**
      * $hasLater guard bayrak ON'da korunur:
      * winner motor eligible, AMA winner'dan sonra puanlı maç var →
      * canlı rating DOKUNULMAZ, yalnız pr_rating_bonus işaretlenir (rozet).

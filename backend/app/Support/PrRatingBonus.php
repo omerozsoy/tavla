@@ -51,10 +51,21 @@ class PrRatingBonus
                 && (int) $winner->delta > 0
                 && (float) $winner->{$prCol} < (float) $loser->{$prCol};
 
-            $bonus = 0;
-            if ($eligible && ($u = User::find($winner->user_id))) {
-                $bonus = (int) $winner->delta; // kazancı ikiye katla: bir delta daha ekle
+            $bonus = $eligible ? (int) $winner->delta : 0;
 
+            // ATOMİK CLAIM: AnalyzeMatchSnowieJob + MotorShadowPrJob eş zamanlı çağırabilir.
+            // whereNull(pr_rating_bonus)->update() DB seviyesinde serializer: yalnız 0 rows'tan
+            // 1 rows'a geçen job devam eder; diğeri 0 döner ve çıkar (çifte-bonus yarışı kapanır).
+            $claimed = MatchResult::where('id', $winner->id)
+                ->whereNull('pr_rating_bonus')
+                ->update(['pr_rating_bonus' => $bonus]);
+
+            if ($claimed === 0) {
+                return; // başka job zaten claim etti; rating'e dokunma
+            }
+
+            // Yalnız claim kazananı buraya ulaşır.
+            if ($eligible && ($u = User::find($winner->user_id))) {
                 // CANLI RATING'E YALNIZ GÜNCEL maça ekle. PR async gelir (gnubg); backlog/heal ile GEÇ
                 // gelirse oyuncu o maçtan sonra başka maçlar oynamıştır -> canlı rating çoktan taşınmış.
                 // `$u->rating += $bonus` o eski maçın ödülünü GÜNCEL (taşınmış) rating'in üstüne eklerse
@@ -72,26 +83,22 @@ class PrRatingBonus
                 if (! $hasLater) {
                     $u->rating = (int) $u->rating + $bonus;
                     $u->save();
+                    // pr_rating_bonus claim'de zaten yazıldı; yalnız rating_after/delta güncelle.
                     MatchResult::where('id', $winner->id)->update([
                         'rating_after' => (int) $winner->rating_after + $bonus,
                         'delta' => (int) $winner->delta + $bonus,
-                        'pr_rating_bonus' => $bonus,
                     ]);
-                } else {
-                    // GEÇ bonus: canlı rating taşınmış -> yalnız ödülü işaretle (×2 rozeti pr_rating_bonus>0
-                    // ile çizilir; delta/rating_after o maçın gerçekten canlı rating'i değiştirdiği değeri
-                    // tutmaya devam eder -> history dürüst, canlı rating zincirle tutarlı).
-                    MatchResult::where('id', $winner->id)->update(['pr_rating_bonus' => $bonus]);
                 }
+                // $hasLater=true: pr_rating_bonus claim'de işaretlendi (rozet); canlı zincire dokunma.
+
                 Log::info('PR rating bonus verildi (x2)', [
                     'room' => $roomCode, 'user' => $winner->user_id, 'bonus' => $bonus,
                     'live_applied' => ! $hasLater,
                     'pr_col' => $prCol,
                     'winner_pr' => $winner->{$prCol}, 'loser_pr' => $loser->{$prCol},
                 ]);
-            } else {
-                MatchResult::where('id', $winner->id)->update(['pr_rating_bonus' => 0]); // değerlendirildi, ödül yok
             }
+            // $eligible=false: claim zaten pr_rating_bonus=0 yazdı; başka yapacak şey yok.
         } catch (\Throwable $e) {
             Log::warning('PR rating bonus hata (yok sayildi)', ['room' => $roomCode, 'err' => $e->getMessage()]);
         }
