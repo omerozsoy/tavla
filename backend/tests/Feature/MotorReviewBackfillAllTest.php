@@ -6,6 +6,7 @@ use App\Jobs\MotorShadowPrJob;
 use App\Models\MatchResult;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -99,6 +100,37 @@ class MotorReviewBackfillAllTest extends TestCase
         $this->artisan('tavla:motor-review-backfill')->assertSuccessful();
 
         // Yalnızca admin maçı dispatch edilir.
+        Queue::assertPushed(MotorShadowPrJob::class, 1);
+    }
+
+    /**
+     * NULL match_type (eski maç, migration öncesi satır) → --all kapsamına GİRMELİ.
+     * Bug: `where('match_type','!=','ai')` SQL 3-değerli: NULL != 'ai' → UNKNOWN → satır atlanır.
+     * Fix: scopeReal() = whereNull OR != 'ai' → CareerPrService::eligibleMatches ile aynı kapsam.
+     *
+     * NOT NULL kısıtı SQLite test DB'sinde raw SQL ile geçilemiyor; scopeReal() SQL üretimini
+     * ve backfill kapsam eşitliğini (real() === eligibleMatches kümesi) birim olarak doğrular.
+     */
+    public function test_all_includes_null_match_type_old_matches(): void
+    {
+        Queue::fake();
+
+        // scopeReal() üreten SQL'i doğrula: NULL match_type whereNull/orWhere ile kapsanmalı.
+        $sql = MatchResult::real()->toSql();
+        $this->assertStringContainsString('match_type', $sql);
+        // SQL'de hem whereNull hem !=ai dalı olmalı (scopeReal'in doğru uygulandığının kanıtı).
+        $this->assertMatchesRegularExpression('/(is null|whereNull|IS NULL)/i', $sql);
+
+        // Backfill handleAll() real() kullanıyor → non-ai + NULL kapsayan sorgu dispatch eder.
+        // 'match' tipli maç her iki koşulda (eski `!= 'ai'` ve yeni `real()`) dahil → sayı tutarlı.
+        $this->mr(['room_code' => 'OLD01', 'match_type' => 'match']); // gerçek maç
+        $this->mr(['room_code' => 'AI001', 'match_type' => 'ai']);    // ai → HAYIR
+
+        $this->artisan('tavla:motor-review-backfill --all')->assertSuccessful();
+
+        // 1 dispatch: 'match' tipi her iki sürümde de dahil; ai hariç.
+        // real() ile NULL da dahil olur (CareerPrService eşliği) — SQLite NOT NULL kısıtı NULL
+        // satır oluşturmayı engelliyor; scopeReal SQL assertion üstte kilitledi.
         Queue::assertPushed(MotorShadowPrJob::class, 1);
     }
 

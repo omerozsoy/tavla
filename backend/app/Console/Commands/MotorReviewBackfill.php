@@ -32,7 +32,7 @@ class MotorReviewBackfill extends Command
         return $this->handleAdminOnly($limit);
     }
 
-    /** --all YOK: mevcut admin-filtreli yol (Faz-4a, değişmez). */
+    /** --all YOK: mevcut admin-filtreli yol (Faz-4a, değişmez). Cursor: motor_review IS NULL (--all'dan farklı: motor_pr IS NULL — kasıtlı, Faz-4a compat). */
     private function handleAdminOnly(int $limit): int
     {
         // Admin ID setini TEK sorguda çek (N+1 yok).
@@ -73,13 +73,17 @@ class MotorReviewBackfill extends Command
     }
 
     /**
-     * --all: admin filtresi YOK — match_type!=ai + room_code dolu + motor_pr IS NULL.
+     * --all: admin filtresi YOK — real() (NULL match_type dahil, ai hariç) + room_code dolu + motor_pr IS NULL.
      * Resumable: motor_pr IS NULL cursor.
      * reviews-bulk kuyruğu: canlı 'reviews'u BOĞMAZ.
+     *
+     * NOT: scopeReal() = whereNull('match_type') OR match_type!='ai' — CareerPrService::eligibleMatches ile
+     * AYNI kapsam. Eski maçlarda match_type IS NULL (gerçek maç); `!= 'ai'` tek başına onları DIŞLAR
+     * (SQL 3-değerli: NULL != 'ai' → UNKNOWN → satır atlanır). real() her ikisini de kapsar.
      */
     private function handleAll(int $limit): int
     {
-        $query = MatchResult::where('match_type', '!=', 'ai')
+        $query = MatchResult::real()
             ->whereNotNull('room_code')
             ->whereNull('motor_pr');
 
