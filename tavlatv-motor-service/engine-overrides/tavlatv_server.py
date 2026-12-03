@@ -129,11 +129,23 @@ def load_match_file(path):
     TVID listesi için: [(X, O, dice), ...].
     """
     low = path.lower()
-    if low.endswith(('.mat', '.sgf')):
+    if low.endswith(('.mat', '.sgf', '.xg')):
         import tavlatv_match
         return tavlatv_match.load_match_file(path)
     with open(path, encoding='utf-8') as f:
         return parse_tvid_lines(f.read())
+
+
+def xg_summary(path):
+    """`.xg` dosyasından XG'nin gömülü analizini okuyup özetler (PR + şans).
+
+    Döndürür (tavlatv_match.xg_match_summary): {'pr','checker_pr','cube_pr',
+    'checker_loss','cube_loss','plays','cubes','total_luck','jokers','lucky',
+    'unlucky','rolls','players': {'P1'/'P2': {...}}}.
+    PR = toplam |hata| / karar × 1000 (mEMG, düşük = iyi).
+    """
+    import tavlatv_match
+    return tavlatv_match.xg_match_summary(tavlatv_match.parse_xg(path))
 
 
 # ---------------------------------------------------------------------------
@@ -203,8 +215,7 @@ def analyze_moves(X, O, dice, ply=2, top_k=None, fast=False):
 
     top_k: kok move-filter — None=tam expectimax, int=ucuz 0-ply pre-rank sonrasi
     yalniz top-K hamle tam degerlendirilir, kalan hamleler listede 0-ply equity ile kalir.
-    fast=True: numpy forward (~3.5x hiz, ~1e-4 sapma) — kalite-notr hizlandirma
-    (70-poz benchmark: best-move uyumu %100, loss delta 0.0001).
+    fast=True: numpy forward (~6x hiz, ~1e-4 sapma) — kalite-notr hizlandirma.
     """
     board = own_to_physical(X, O)
     out = []
@@ -263,13 +274,22 @@ def match_luck(plies, match_len=0, score_a=0, score_b=0, cube_value=1):
 
     plies: [(X, O, dice), ...] — her tur (X = zar atmak üzere olan oyuncu).
     Döndürür: {'total_equity_luck', 'total_mwc_luck'?, 'rolls',
-               'jokers', 'anti_jokers', 'lucky', 'unlucky', 'neutral'} (sayılar).
+               'jokers', 'anti_jokers', 'lucky', 'unlucky', 'neutral',
+               'players': {'P1': {...}, 'P2': {...}}}.
+
+    NOT: oyuncu ayrımı plies indeksinin tek/çiftliğine göre yapılır (çift=P1, tek=P2;
+    oyuncular sırayla oynar).
     """
+    def _empty():
+        return {'equity_luck': 0.0, 'mwc_luck': 0.0, 'rolls': 0, 'jokers': 0,
+                'anti_jokers': 0, 'lucky': 0, 'unlucky': 0, 'neutral': 0}
     total_eq = 0.0
     total_mwc = 0.0
     n = 0
     counts = {'joker': 0, 'anti-joker': 0, 'lucky': 0, 'unlucky': 0, 'neutral': 0}
-    for X, O, dice in plies:
+    pp = {'P1': _empty(), 'P2': _empty()}
+    for i, item in enumerate(plies):
+        X, O, dice = item[0], item[1], item[2]
         if dice is None:
             continue
         r = luck(X, O, dice, match_len, score_a, score_b, cube_value)
@@ -278,17 +298,231 @@ def match_luck(plies, match_len=0, score_a=0, score_b=0, cube_value=1):
             total_mwc += r['mwc_luck']
         if r['rating'] in counts:
             counts[r['rating']] += 1
+        p = pp['P1' if i % 2 == 0 else 'P2']
+        p['equity_luck'] += r['equity_luck']
+        if r['mwc_luck'] is not None:
+            p['mwc_luck'] += r['mwc_luck']
+        p['rolls'] += 1
+        if r['rating'] in p:
+            p[r['rating']] += 1
         n += 1
     out = {'total_equity_luck': total_eq, 'rolls': n, 'jokers': counts['joker'],
            'anti_jokers': counts['anti-joker'], 'lucky': counts['lucky'],
-           'unlucky': counts['unlucky'], 'neutral': counts['neutral']}
+           'unlucky': counts['unlucky'], 'neutral': counts['neutral'],
+           'players': pp}
     if match_len > 0:
         out['total_mwc_luck'] = total_mwc
     return out
 
 
+def match_summary(plies, ply=2, match_len=0, score_a=0, score_b=0, cube_value=1):
+    """Maç özeti — PR (Performance Rating) + checker/cube hata ayrımı (oyuncu-bazlı).
+
+    plies: [(X, O, dice, played_move?), ...] — her tur (X = sıradaki, dice = [a,b]
+    veya None). played_move verilirse checker hata (equity kaybı) hesaplanır.
+
+    Döndürür:
+      {'pr', 'error_rate', 'checker_loss', 'plays',
+       'checker_blunders', 'checker_errors', 'checker_dubious',
+       'cube_decisions': [{'index','cube'}, ...],
+       'players': {'P1': {'pr','loss','plays','blunders','errors','dubious'}, 'P2': {...}},
+       'total_mwc_loss'?, 'pr_mwc'?}
+
+    PR = toplam hata / karar sayısı × 1000 (XG/GNU "error rate", düşük = iyi).
+    checker = taş oynama hatası; cube_decisions = her pozisyondaki önerilen küp kararı.
+    Oyuncu ayrımı plies indeksi tek/çiftliğine göre (çift=P1, tek=P2).
+    """
+    results = analyze_match(plies, ply, match_len, score_a, score_b, cube_value)
+    checker_loss = 0.0
+    total_mwc = 0.0
+    counts = {'blunder': 0, 'error': 0, 'dubious': 0, 'ok': 0}
+    plays = 0
+    def _empty():
+        return {'loss': 0.0, 'plays': 0, 'blunders': 0, 'errors': 0, 'dubious': 0, 'pr': 0.0}
+    pp = {'P1': _empty(), 'P2': _empty()}
+    for item in results:
+        if item['equity_loss'] is not None:
+            checker_loss += item['equity_loss']
+            counts[item['rating']] = counts.get(item['rating'], 0) + 1
+            plays += 1
+            p = pp['P1' if item['index'] % 2 == 0 else 'P2']
+            p['loss'] += item['equity_loss']
+            p['plays'] += 1
+            if item['rating'] == 'blunder':
+                p['blunders'] += 1
+            elif item['rating'] == 'error':
+                p['errors'] += 1
+            elif item['rating'] == 'dubious':
+                p['dubious'] += 1
+        if item['mwc_loss'] is not None:
+            total_mwc += item['mwc_loss']
+    for p in pp.values():
+        p['pr'] = (p['loss'] / p['plays'] * 1000.0) if p['plays'] else 0.0
+    # her pozisyonda önerilen küp kararı (checker/cube ayrımı için)
+    cube_decisions = []
+    for i, item in enumerate(plies):
+        X, O, dice = item[0], item[1], item[2]
+        if dice is None:
+            continue
+        r = analyze(X, O, cube_value=cube_value, match_len=match_len,
+                    score_a=score_a, score_b=score_b)
+        cube_decisions.append({'index': i, 'cube': r['cube_decision']})
+    error_rate = checker_loss / plays if plays else 0.0
+    pr = error_rate * 1000.0
+    out = {
+        'pr': pr, 'error_rate': error_rate, 'checker_loss': checker_loss,
+        'plays': plays, 'checker_blunders': counts['blunder'],
+        'checker_errors': counts['error'], 'checker_dubious': counts['dubious'],
+        'cube_decisions': cube_decisions, 'players': pp,
+    }
+    if match_len > 0:
+        out['total_mwc_loss'] = total_mwc
+        out['pr_mwc'] = (total_mwc / plays * 1000.0) if plays else 0.0
+    return out
+
+
+def market_window(match_len=0, score_a=0, score_b=0, cube_value=1):
+    """Küp karar penceresi (market window): {'take', 'double'} — kazanma şansı olarak.
+
+    take: altı = rakip pass eder (double/pass); take..double = no-double;
+    double üstü = double/take. Para oyununda (0.25, 0.50); mac oyununda MET'ten.
+    """
+    if match_len <= 0:
+        return {'take': 0.25, 'double': 0.50}
+    import met
+    V = cube_value
+    mw_drop = met.mwc_from_score(score_a, score_b + V, match_len)
+    mw_win2 = met.mwc_from_score(score_a + 2 * V, score_b, match_len)
+    mw_lose2 = met.mwc_from_score(score_a, score_b + 2 * V, match_len)
+    denom = mw_win2 - mw_lose2
+    if denom <= 0:
+        return {'take': 0.0, 'double': 0.0}
+    take_point = (mw_drop - mw_lose2) / denom
+    mw_nd_win = met.mwc_from_score(score_a + V, score_b, match_len)
+    mw_nd_lose = met.mwc_from_score(score_a, score_b + V, match_len)
+    double_point = (mw_nd_lose - mw_lose2) / denom
+    return {'take': take_point, 'double': double_point}
+
+
+def equity_series(plies, match_len=0, score_a=0, score_b=0, cube_value=1):
+    """Maç boyunca equity/MWC serisi (grafik için).
+
+    Döndürür: [{'index','equity','mwc'?, 'win'}, ...] — her turun analizi.
+    """
+    out = []
+    for i, item in enumerate(plies):
+        X, O, dice = item[0], item[1], item[2]
+        r = analyze(X, O, cube_value=cube_value, match_len=match_len,
+                    score_a=score_a, score_b=score_b)
+        row = {'index': i, 'equity': r['cubeless'], 'win': r['win']}
+        if match_len > 0:
+            row['mwc'] = r['mwc']
+        out.append(row)
+    return out
+
+
+def position_mode(X, O):
+    """Pozisyon türü (XG dispatch mode) — hata alt-kategorisi için kaba sınıf.
+
+    Döndürür: 'terminal' | 'bearoff' | 'race' | 'contact'.
+    """
+    import tavlatv_dispatch as _xd
+    import tavlatv_cubeful as _xcf
+    bx = _xcf._to_board(X)
+    bo = _xcf._to_board(O)
+    fields = _xd.compute_fields(bx, bo)
+    mode = _xd.classify(fields, bx, bo)
+    names = {0: 'terminal', 1: 'bearoff', 2: 'bearoff', 3: 'race', 4: 'contact',
+             5: 'race', 6: 'contact', 7: 'contact', 8: 'race'}
+    return names.get(mode, 'contact')
+
+
+def match_score(match_len, score_a, score_b, games):
+    """Maç skoru takibi (çok-oyunlu maç).
+
+    games: [{'winner': 'A'|'B', 'points': 1|2|3}, ...] — her oyunun sonucu
+    (winner = kazanan taraf A/B, points = 1 single / 2 gammon / 3 backgammon).
+
+    Döndürür: [{'game': N, 'score_a', 'score_b', 'need_a', 'need_b', 'over'}, ...]
+    — her oyun sonrası skor + kalan puan ihtiyacı. Maç bitince liste sonlanır.
+    """
+    out = []
+    sa, sb = score_a, score_b
+    for i, g in enumerate(games):
+        w = g.get('winner')
+        pts = g.get('points', 1)
+        if w == 'A':
+            sa += pts
+        elif w == 'B':
+            sb += pts
+        over = (sa >= match_len or sb >= match_len)
+        out.append({'game': i + 1, 'score_a': sa, 'score_b': sb,
+                    'need_a': max(0, match_len - sa), 'need_b': max(0, match_len - sb),
+                    'over': over})
+        if over:
+            break
+    return out
+
+
+def pr(plies, ply=2, match_len=0, score_a=0, score_b=0, cube_value=1):
+    """PR (Performance Rating) — maçın ortalama hata oranı (düşük = iyi)."""
+    return match_summary(plies, ply, match_len, score_a, score_b, cube_value)['pr']
+
+
+def cube_error(X, O, played, match_len=0, score_a=0, score_b=0, cube_value=1):
+    """Küp karar hatası — oynanan aksiyon ile optimal aksiyonun karşılaştırılması.
+
+    X = küp kararı verecek oyuncu (sıradaki), O = rakip.
+    played: oynanan aksiyon — 'no-double' | 'double' | 'take' | 'pass' | 'too-good'
+            (veya 'double-take'/'double-pass'). None = küp kararı yok (örn. Crawford).
+
+    Döndürür: {'optimal', 'played', 'correct', 'error'}.
+      error = optimal aksiyonun değeri - oynanan aksiyonun değeri.
+      Para oyununda cubeful equity (birebir); mac oyununda x_mwc (birebir MWC).
+    """
+    r = analyze(X, O, cube_value=cube_value, match_len=match_len,
+                score_a=score_a, score_b=score_b)
+    optimal = r['cube_decision']
+    if played is None:
+        return {'optimal': optimal, 'played': None, 'correct': True, 'error': 0.0}
+    norm = {'double': 'double-take', 'redouble': 'double-take', 'take': 'double-take',
+            'double-take': 'double-take', 'pass': 'double-pass',
+            'double-pass': 'double-pass', 'no-double': 'no-double',
+            'too-good': 'too-good'}.get(played, played)
+    if norm == optimal:
+        return {'optimal': optimal, 'played': norm, 'correct': True, 'error': 0.0}
+    if match_len <= 0:
+        # Para oyunu: canlı küp equity (ce) bazlı ilkeli hata.
+        # 'correct' birebir (cube_decision); 'error' = equity farkı.
+        ce = r['cubeful']                       # canlı küp equity
+        if optimal in ('double-take', 'double-pass') and norm == 'no-double':
+            error = max(0.0, ce)                # kaçırılan double
+        elif norm in ('double-take', 'double-pass') and optimal == 'no-double':
+            error = max(0.0, ce)                # erken double (küp opsiyonu kaybı)
+        elif optimal == 'double-pass' and norm == 'double-take':
+            error = max(0.0, 1.0 - 2.0 * ce)    # pass edilmesi gerekirken take
+        elif optimal == 'double-take' and norm == 'double-pass':
+            error = max(0.0, 2.0 * ce - 1.0)    # take edilmesi gerekirken pass
+        else:
+            error = 0.0
+    else:
+        # Mac oyunu: birebir MWC farkı (x_mwc).
+        from met import mwc_need_exact
+        need_a = match_len - score_a
+        need_b = match_len - score_b
+        win, g, bg, og, obg = r['win'], r['gammon'], r['bg'], r['opp_gammon'], r['opp_bg']
+        flag = 1 if (need_a == 1 or need_b == 1) else 0
+        def mw(V):
+            return _xa.x_mwc(win, g, bg, og, obg, need_a, need_b, V)
+        val = {'no-double': mw(cube_value), 'double-take': mw(2 * cube_value),
+               'double-pass': mwc_need_exact(need_a - cube_value, need_b, flag),
+               'too-good': mw(cube_value)}
+        error = max(0.0, val.get(optimal, 0.0) - val.get(norm, 0.0))
+    return {'optimal': optimal, 'played': norm, 'correct': False, 'error': error}
+
+
 def rollout(X, O, games=1000, policy='net', seed=None, variance_reduction=False,
-            ply=0, move_filter=None, top_k=5):
+            ply=0, move_filter=None, top_k=5, quasi=False):
     """Pozisyonu `games` kez sona kadar oynat (rollout / simülasyon).
 
     X = siradaki oyuncu (own dict), O = rakip.
@@ -297,12 +531,13 @@ def rollout(X, O, games=1000, policy='net', seed=None, variance_reduction=False,
       TavlaTVMotor'un "derinlik karışımı" top_k ile sağlanır: top_k aday hamle ply derinlikte
       değerlendirilir, kalanlar sezgiselle elenir (move_filter -> derin ply'de budama).
     variance_reduction=True -> çift oyunlarda zar aynalama (antithetic).
+    quasi=True -> quasi-random (shuffle-bag) zar (daha hızlı yakınsama).
     Dondurur: win/gammon/bg/opp_gammon/opp_bg + cubeless equity + sure.
     """
     board = own_to_physical(X, O)
     return _xr.rollout(board, 'O', games, policy, ply=ply, seed=seed,
                        move_filter=move_filter, top_k=top_k,
-                       variance_reduction=variance_reduction)
+                       variance_reduction=variance_reduction, quasi=quasi)
 
 
 def rollout_moves(X, O, dice, games=100, policy='net', ply=0, seed=None,
@@ -371,6 +606,22 @@ def classify_luck(luck, joker=0.30, lucky=0.10):
     return 'neutral'
 
 
+def move_symbol(loss):
+    """Hamle kalite sembolü (XG/gösterim): '??' blunder, '?' error, '?!' dubious, '' ok.
+
+    Eşikler classify_error ile aynı (>=0.080 blunder, >=0.040 error, >=0.020 dubious).
+    """
+    if loss is None:
+        return ''
+    if loss >= 0.080:
+        return '??'
+    if loss >= 0.040:
+        return '?'
+    if loss >= 0.020:
+        return '?!'
+    return ''
+
+
 def _move_mwc(mv, need_a, need_b, cube_value):
     """Bir hamlenin MWC'si (mac oyunu) — x_mwc (0x6ffd90) ile."""
     return _xa.x_mwc(mv['win'], mv['gammon'], mv['bg'],
@@ -422,6 +673,7 @@ def analyze_match(plies, ply=2, match_len=0, score_a=0, score_b=0, cube_value=1)
                     break
         loss = best['equity'] - played_eq
         mwc_loss = None
+        err_val = loss
         if match_len > 0:
             need_a = match_len - score_a
             need_b = match_len - score_b
@@ -436,15 +688,59 @@ def analyze_match(plies, ply=2, match_len=0, score_a=0, score_b=0, cube_value=1)
             denom = mwc_win - mwc_lose
             emg = (2.0 * mwc_loss / denom) if denom > 1e-9 else loss
             rating = classify_error(emg)
+            err_val = emg
         else:
             rating = classify_error(loss)
+        # ince hata türü: en iyi hamle vuruş içeriyorsa ama oynanan içermiyorsa -> kaçırılan vuruş
+        best_hit = '*' in best['move']
+        played_hit = played is not None and '*' in played
+        if best_hit and not played_hit and loss > 0.0:
+            etype = 'missed-hit'
+        elif played_hit and not best_hit and loss > 0.0:
+            etype = 'wrong-hit'
+        else:
+            etype = position_mode(X, O)
         out.append({'index': i, 'best_move': best['move'],
                     'best_equity': best['equity'],
                     'played_move': played, 'played_equity': played_eq,
                     'equity_loss': loss, 'mwc_loss': mwc_loss, 'rating': rating,
+                    'symbol': move_symbol(err_val), 'mode': position_mode(X, O),
+                    'error_type': etype,
                     'win': best['win'], 'gammon': best['gammon'],
                     'bg': best['bg'], 'equity': best['equity']})
     return out
+
+
+def analyze_match_multi(games, ply=2, match_len=0, score_a=0, score_b=0, cube_value=1):
+    """Çok-oyunlu maç analizi (XG "tam maç analizi" karşılığı).
+
+    games: [{'plies': [(X, O, dice, played_move?), ...], 'winner': 'A'|'B',
+             'points': 1|2|3}, ...] — her oyunun hamleleri + sonucu.
+
+    Döndürür: {'games': [{'game','summary','results','score_a','score_b','winner','points'}, ...],
+               'total_pr', 'total_loss', 'total_plays', 'final_score'}.
+    """
+    out_games = []
+    sa, sb = score_a, score_b
+    total_loss = 0.0
+    total_plays = 0
+    for gi, g in enumerate(games):
+        plies = g['plies']
+        am = analyze_match(plies, ply, match_len, sa, sb, cube_value)
+        ms = match_summary(plies, ply, match_len, sa, sb, cube_value)
+        w = g.get('winner')
+        pts = g.get('points', 1)
+        if w == 'A':
+            sa += pts
+        elif w == 'B':
+            sb += pts
+        out_games.append({'game': gi + 1, 'summary': ms, 'results': am,
+                          'score_a': sa, 'score_b': sb, 'winner': w, 'points': pts})
+        total_loss += ms['checker_loss']
+        total_plays += ms['plays']
+    total_pr = (total_loss / total_plays * 1000.0) if total_plays else 0.0
+    return {'games': out_games, 'total_pr': total_pr, 'total_loss': total_loss,
+            'total_plays': total_plays, 'final_score': (sa, sb)}
 
 
 def analyze_batch(positions, cube_value=1, cube_owner=0, match_len=0,
