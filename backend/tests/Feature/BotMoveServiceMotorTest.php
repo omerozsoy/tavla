@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Services\BotMoveService;
 use App\Services\BotUnavailableException;
 use App\Support\Backgammon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -15,6 +16,8 @@ use Tests\TestCase;
  */
 class BotMoveServiceMotorTest extends TestCase
 {
+    use RefreshDatabase;
+
     private array $moveA = [['from' => 11, 'to' => 8, 'die' => 3], ['from' => 5, 'to' => 4, 'die' => 1]];
 
     private array $moveB = [['from' => 23, 'to' => 20, 'die' => 3], ['from' => 20, 'to' => 19, 'die' => 1]];
@@ -70,19 +73,7 @@ class BotMoveServiceMotorTest extends TestCase
             '127.0.0.1:8092/analyze' => Http::response('gnubg-must-not-be-called', 500),
         ]);
 
-        $svc = $this->service();
-        try {
-            $chosen = $svc->chooseSteps($this->state(), $this->sm(), 10);
-            fwrite(STDERR, "\n##DBG chosen=".json_encode($chosen)."##\n");
-        } catch (\Throwable $e) {
-            fwrite(STDERR, "\n##DBG ex=".get_class($e).':'.$e->getMessage()."##\n");
-        }
-        $rec = \Illuminate\Support\Facades\Http::recorded();
-        fwrite(STDERR, "\n##DBG2 reqcount=".count($rec)." ".json_encode(array_map(
-            fn ($p) => [$p[0]->url(), $p[1] ? $p[1]->status() : null, substr((string) ($p[1] ? $p[1]->body() : ''), 0, 60)],
-            $rec
-        ))."##\n");
-        $chosen = $svc->chooseSteps($this->state(), $this->sm(), 10);
+        $chosen = $this->service()->chooseSteps($this->state(), $this->sm(), 10);
 
         // Motor hint'ini kullandı: moveB seçildi (ilk hint)
         $this->assertSame($this->moveB, $chosen);
