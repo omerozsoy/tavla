@@ -73,7 +73,7 @@ class BotMoveService
 
         // 2) gnubg konumu analiz eder, adayları equity-azalan sıralar. Her adayda notasyondan
         //    türetilmiş `steps` (from/to; die=0) bulunur (python /analyze eki).
-        $analysis = $this->gnubg->analyze($this->positionFor($state, $sm, $level));
+        $analysis = $this->gnubg->analyzeBot($this->positionFor($state, $sm, $level));
         $cands = is_array($analysis) ? ($analysis['result']['hint'] ?? null) : null;
         if (! is_array($cands) || count($cands) === 0) {
             // gnubg yok/boş -> KARAR YOK. Direktif: gnubg tek otorite -> duraklat (zayıf fallback YOK).
@@ -159,7 +159,7 @@ class BotMoveService
             $after = $this->applyStepsToState($state, $steps);
             $after['turn'] = $opp;      // hamleden sonra rakip sırada
             $after['dice'] = [];        // zarsız -> pozisyon değerlendirmesi (cube result + evaluate)
-            $res = $this->gnubg->analyze($this->cubePositionFor($after, $sm, $level));
+            $res = $this->gnubg->analyzeBot($this->cubePositionFor($after, $sm, $level));
             $eq = $this->equityFromEvaluate($res);
             if ($eq === null) {
                 continue;
@@ -246,7 +246,7 @@ class BotMoveService
     {
         $fallback = $mode === 'respond' ? 'take' : 'no-double';
         try {
-            $res = $this->gnubg->analyze($this->cubePositionFor($state, $sm, $level));
+            $res = $this->gnubg->analyzeBot($this->cubePositionFor($state, $sm, $level));
         } catch (\Throwable $e) {
             return $fallback;
         }
