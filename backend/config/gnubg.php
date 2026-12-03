@@ -91,13 +91,15 @@ return [
     //          idempotency ile korunur.
     'motor_rating' => env('GNUBG_MOTOR_RATING', 'off'),
 
-    // --- MOTOR CAREER (Faz 5b) ---------------------------------------------------------------
-    // true → CareerPrService (career_pr) + RankProgress (window_pr → rank_key) motor_pr /
-    // motor_pr_decisions kolonlarını okur (gnubg_pr / pr_decisions yerine). motor_pr NULL olan
-    // maçlar career/rank hesabından DIŞLANIR (whereNotNull). ÖNKOŞUL: motor_shadow_admin_only=false
-    // ve backfill tamamlanmış (motor_pr dolu olmayan maçlar rank'ı bozar; diff komutu ile doğrula).
-    // Geri al: false → bir sonraki recalc gnubg kaynaklarına döner; rank hemen düzelir.
-    'motor_career' => (bool) env('GNUBG_MOTOR_CAREER', false),
+    // --- MOTOR CAREER (Faz 5b / Task-2 COALESCE) --------------------------------------------
+    // 'off'   → eski davranış: career_pr + rank_window_pr yalnız gnubg_pr/pr_decisions okur.
+    // 'admin' → COALESCE(motor_pr, gnubg_pr) per-maç; motor_pr NULL ise gnubg_pr'a düşer
+    //           (non-admin fallback — career/rank KESİLMEZ). motor_shadow_admin_only=true iken
+    //           motor_pr yalnız admin maçlarında bulunur → non-admin maçlar otomatik gnubg'den sayılır.
+    // 'all'   → COALESCE her maç için (Faz-5b geniş).
+    // Okuyucular `!== 'off'` ile kontrol eder: (bool)'off'===true BUG'ı YOKTUR.
+    // Geri al: 'off' → bir sonraki recalc gnubg kaynaklarına döner; rank hemen düzelir.
+    'motor_career' => env('GNUBG_MOTOR_CAREER', 'off'),
 
     // --- MOTOR SHADOW (Faz 3) ----------------------------------------------------------------
     // Yeni TavlaTV motorunun PR'ını gnubg ile paralel (shadow) hesapla; gösterilen PR DEĞIŞMEZ.

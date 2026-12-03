@@ -143,12 +143,12 @@ class MotorCareerDiffTest extends TestCase
         ])->save();
 
         // Artisan::call() + Artisan::output() ile özet satırını yakala (PendingCommand output getter yok)
-        config(['gnubg.motor_career' => false]);
+        config(['gnubg.motor_career' => 'off']);
         Artisan::call('tavla:motor-career-diff');
         $outFalse = Artisan::output();
 
-        // flag=true ile çalıştır
-        config(['gnubg.motor_career' => true]);
+        // flag=admin ile çalıştır
+        config(['gnubg.motor_career' => 'admin']);
         Artisan::call('tavla:motor-career-diff');
         $outTrue = Artisan::output();
 

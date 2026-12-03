@@ -37,28 +37,28 @@ class CareerPrService
     /** Career PR hesabina dahil maçlarin sorgusu (tek kaynak). */
     public function eligibleMatches(int $userId)
     {
-        $motorCareer = (bool) config('gnubg.motor_career');
-        $decCol = $motorCareer ? 'motor_pr_decisions' : 'pr_decisions';
+        $motorCareer = config('gnubg.motor_career', 'off') !== 'off';
 
         return MatchResult::where('user_id', $userId)
             ->real()                          // yapay zeka (match_type='ai') HARIÇ
             ->whereNotNull('room_code')       // insan/online maç -> tüm bot (pvb) maçlari HARIÇ
-            // MİN-KARAR KAPISI: < MIN_PR_DECISIONS kararlı maçlar PR gürültüsü (2-3 kararda 300+) ->
-            // career toplamına GİRMEZ (tek maç ekranında da PR'ları null = "—").
-            ->where($decCol, '>=', AnalysisOrchestrator::MIN_PR_DECISIONS)
-            // HAVUZ kariyer: kaynak motor_career bayrağına göre seçilir.
-            // motor_career=true  → motor_pr dolu maçlar (motor analizi).
-            // motor_career=false → pr_equity_lost (review-yazımı) VEYA gnubg_pr (otoriter fallback).
+            // MİN-KARAR KAPISI: COALESCE(motor_pr_decisions, pr_decisions) >= MIN.
+            // motor_career=off → yalnız pr_decisions; motor_career!=off → COALESCE per-maç.
+            ->when($motorCareer,
+                fn ($q) => $q->whereRaw(
+                    'COALESCE(motor_pr_decisions, pr_decisions) >= ?',
+                    [AnalysisOrchestrator::MIN_PR_DECISIONS]
+                ),
+                fn ($q) => $q->where('pr_decisions', '>=', AnalysisOrchestrator::MIN_PR_DECISIONS)
+            )
+            // HAVUZ kariyer: motor_career!=off → COALESCE(motor_pr, gnubg_pr) NOT NULL.
+            // motor_career=off → pr_equity_lost VEYA gnubg_pr (eski yol; değişmez).
             ->where(fn ($q) => $motorCareer
-                ? $q->whereNotNull('motor_pr')
+                ? $q->whereRaw('COALESCE(motor_pr, gnubg_pr) IS NOT NULL')
                 : $q->whereNotNull('pr_equity_lost')->orWhereNotNull('gnubg_pr'))
-            // PUANSIZ maçlar (rated=false: puansız arkadaş odası / friendly 24h limiti aşımı) kariyer PR'a
-            // ve PR sıralamasına GİRMEZ; PR'ları yalnız o maçın analizinde görünür. Eski satırlar
-            // migration varsayılanıyla rated=true -> geçmiş havuz değişmez.
+            // PUANSIZ maçlar kariyer PR'a girmez.
             ->where('rated', true)
-            // JETON (1 puanlık / "Tek Oyun") maçlar PR'a GİRMEZ: kısa+kolay maç PR'ı gürültülü/şişirir.
-            // TEK PR tanımının kaynağı burası -> hem kariyer PR'ı hem rütbe PR'ı (RankProgress) aynı kümeyi
-            // kullanır. null match_length (çok eski kayıt) korunur; yalnız net 1-puanlıklar elenir.
+            // JETON (1 puanlık) maçlar girmez.
             ->where(fn ($q) => $q->whereNull('match_length')->orWhere('match_length', '!=', 1));
     }
 
@@ -66,20 +66,24 @@ class CareerPrService
     public function recalc(User $user): void
     {
         // KARİYER PR = OTORİTER maç PR'ının KARAR-AĞIRLIKLI ortalaması:
-        // Σ(prCol × decCol) / ΣdecCol. Kaynak kolonu motor_career bayrağına göre seçilir:
-        // false (varsayılan) → gnubg_pr/pr_decisions; true → motor_pr/motor_pr_decisions.
-        // motor_pr NULL olan maçlar whereNotNull ile dışlanır (zehir yok).
+        // Σ(pr × dec) / Σdec. motor_career!=off → per-maç COALESCE(motor_pr, gnubg_pr);
+        // motor_career=off → gnubg_pr/pr_decisions (değişmez, eski yol).
         // KÜP kariyeri hep gnubg_cube_pr ağırlıklı (motor küp PR henüz üretilmiyor).
         // 'dec' MariaDB rezerve → alias 'decs'.
-        $motorCareer = (bool) config('gnubg.motor_career');
-        $prCol  = $motorCareer ? 'motor_pr'           : 'gnubg_pr';
-        $decCol = $motorCareer ? 'motor_pr_decisions' : 'pr_decisions';
+        $motorCareer = config('gnubg.motor_career', 'off') !== 'off';
+
+        if ($motorCareer) {
+            $prExpr  = 'COALESCE(motor_pr, gnubg_pr)';
+            $decExpr = 'COALESCE(motor_pr_decisions, pr_decisions)';
+        } else {
+            $prExpr  = 'gnubg_pr';
+            $decExpr = 'pr_decisions';
+        }
 
         $agg = $this->eligibleMatches($user->id)
-            ->whereNotNull($prCol)
             ->selectRaw(
-                "COALESCE(SUM({$prCol} * {$decCol}),0) as pr_wsum, "
-                ."COALESCE(SUM({$decCol}),0) as decs, COUNT(*) as m, "
+                "COALESCE(SUM(({$prExpr}) * ({$decExpr})),0) as pr_wsum, "
+                ."COALESCE(SUM({$decExpr}),0) as decs, COUNT(*) as m, "
                 .'COALESCE(SUM(CASE WHEN gnubg_cube_pr IS NOT NULL THEN gnubg_cube_pr * cube_decisions ELSE 0 END),0) as cube_wsum, '
                 .'COALESCE(SUM(CASE WHEN gnubg_cube_pr IS NOT NULL THEN cube_decisions ELSE 0 END),0) as cube_wtot, '
                 .'COALESCE(SUM(cube_decisions),0) as cube_decs'

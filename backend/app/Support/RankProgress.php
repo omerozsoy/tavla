@@ -31,23 +31,43 @@ class RankProgress
      */
     public static function forUser(User $user): array
     {
-        $motorCareer = (bool) config('gnubg.motor_career');
-        $prCol  = $motorCareer ? 'motor_pr'           : 'gnubg_pr';
-        $decCol = $motorCareer ? 'motor_pr_decisions' : 'pr_decisions';
+        $motorCareer = config('gnubg.motor_career', 'off') !== 'off';
 
-        $rows = app(CareerPrService::class)->eligibleMatches($user->id)
-            ->whereNotNull($prCol)
-            ->whereNotNull('match_length')
-            ->get(['match_length', $prCol, $decCol]);
+        if ($motorCareer) {
+            // COALESCE per-match: motor_pr where present, gnubg_pr otherwise.
+            $rows = app(CareerPrService::class)->eligibleMatches($user->id)
+                ->whereNotNull('match_length')
+                ->selectRaw(
+                    'match_length, '
+                    .'COALESCE(motor_pr, gnubg_pr) as _pr, '
+                    .'COALESCE(motor_pr_decisions, pr_decisions) as _dec'
+                )
+                ->get();
 
-        $totalEp = 0;
-        $wsum = 0.0;
-        $wdec = 0;
-        foreach ($rows as $r) {
-            $totalEp += (int) $r->match_length;
-            $dec = (int) $r->{$decCol};
-            $wsum += (float) $r->{$prCol} * $dec;
-            $wdec += $dec;
+            $totalEp = 0;
+            $wsum = 0.0;
+            $wdec = 0;
+            foreach ($rows as $r) {
+                $totalEp += (int) $r->match_length;
+                $dec = (int) $r->_dec;
+                $wsum += (float) $r->_pr * $dec;
+                $wdec += $dec;
+            }
+        } else {
+            $rows = app(CareerPrService::class)->eligibleMatches($user->id)
+                ->whereNotNull('gnubg_pr')
+                ->whereNotNull('match_length')
+                ->get(['match_length', 'gnubg_pr', 'pr_decisions']);
+
+            $totalEp = 0;
+            $wsum = 0.0;
+            $wdec = 0;
+            foreach ($rows as $r) {
+                $totalEp += (int) $r->match_length;
+                $dec = (int) $r->pr_decisions;
+                $wsum += (float) $r->gnubg_pr * $dec;
+                $wdec += $dec;
+            }
         }
 
         return [

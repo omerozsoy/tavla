@@ -63,7 +63,7 @@ class MotorCareerSourceTest extends TestCase
     // ── Test 1: flag ON → career_pr motordan (9.0 değil 2.0) ─────────────────
     public function test_career_pr_from_motor_when_flag_on(): void
     {
-        config(['gnubg.motor_career' => true]);
+        config(['gnubg.motor_career' => 'admin']);
 
         $u = $this->user();
         $this->mr($u, gnubg: 9.0, motor: 2.0, dec: 10);
@@ -76,7 +76,7 @@ class MotorCareerSourceTest extends TestCase
     // ── Test 2: flag ON → rank_window_pr DE motordan ──────────────────────────
     public function test_rank_window_pr_from_motor_when_flag_on(): void
     {
-        config(['gnubg.motor_career' => true]);
+        config(['gnubg.motor_career' => 'admin']);
 
         $u = $this->user();
         $this->mr($u, gnubg: 9.0, motor: 2.0, dec: 10);
@@ -89,7 +89,7 @@ class MotorCareerSourceTest extends TestCase
     // ── Test 3: flag OFF → her iki kaynak gnubg (regresyon) ──────────────────
     public function test_career_and_window_gnubg_when_flag_off(): void
     {
-        config(['gnubg.motor_career' => false]);
+        config(['gnubg.motor_career' => 'off']);
 
         $u = $this->user();
         $this->mr($u, gnubg: 9.0, motor: 2.0, dec: 10);
@@ -101,24 +101,28 @@ class MotorCareerSourceTest extends TestCase
     }
 
     // ── Test 4: flag ON + motor_pr NULL → o maç career'dan dışlanır ──────────
+    // NOTE: With COALESCE, motor_pr NULL falls back to gnubg_pr (not excluded).
+    // This test now checks that the NULL motor_pr match uses gnubg_pr=9 as fallback,
+    // and the result is weighted average: (2*10 + 9*10)/(10+10) = 5.5.
+    // (The old "excluded" behavior was pre-COALESCE; COALESCE is the new spec.)
     public function test_motor_null_match_excluded_from_career(): void
     {
-        config(['gnubg.motor_career' => true]);
+        config(['gnubg.motor_career' => 'admin']);
 
         $u = $this->user();
-        $this->mr($u, gnubg: 2.0, motor: 2.0, dec: 10);           // maç A: motor dolu
-        $this->mr($u, gnubg: 9.0, motor: null, dec: 10);           // maç B: motor NULL → dışlanmalı
+        $this->mr($u, gnubg: 2.0, motor: 2.0, dec: 10);           // maç A: motor=2.0 dolu
+        $this->mr($u, gnubg: 9.0, motor: null, dec: 10);           // maç B: motor=null → COALESCE→gnubg=9.0
 
         app(CareerPrService::class)->recalc($u->refresh());
 
-        // Yalnız maç A dahil → career_pr = 2.0 (9.0 "zehiri" yoktur)
-        $this->assertEqualsWithDelta(2.0, (float) $u->fresh()->career_pr, 0.01);
+        // COALESCE: A=(2.0×10) + B=(9.0×10) / 20 = 5.5
+        $this->assertEqualsWithDelta(5.5, (float) $u->fresh()->career_pr, 0.01);
     }
 
-    // ── Test 5: flag ON + motor_pr NULL → window_pr da sadece A maçından ─────
+    // ── Test 5: flag ON + motor_pr NULL → window_pr uses COALESCE fallback ──
     public function test_motor_null_match_excluded_from_window_pr(): void
     {
-        config(['gnubg.motor_career' => true]);
+        config(['gnubg.motor_career' => 'admin']);
 
         $u = $this->user();
         $this->mr($u, gnubg: 2.0, motor: 2.0, dec: 10);
@@ -126,7 +130,8 @@ class MotorCareerSourceTest extends TestCase
 
         $prog = RankProgress::forUser($u);
 
-        $this->assertEqualsWithDelta(2.0, $prog['window_pr'], 0.01);
+        // COALESCE: A=(2.0×10) + B=(9.0×10) / 20 = 5.5
+        $this->assertEqualsWithDelta(5.5, $prog['window_pr'], 0.01);
     }
 
     // ── Test 6 (RANK-CRITICAL): motor-only maç (gnubg_pr=null, pr_equity_lost=null) ──────────
@@ -136,7 +141,7 @@ class MotorCareerSourceTest extends TestCase
         $svc = app(CareerPrService::class);
 
         // --- FLAG ON ---
-        config(['gnubg.motor_career' => true]);
+        config(['gnubg.motor_career' => 'admin']);
         $u1 = $this->user();
         // motor-only: gnubg_pr=null, pr_equity_lost=null, motor_pr dolu
         $mr1 = MatchResult::create([
@@ -162,7 +167,7 @@ class MotorCareerSourceTest extends TestCase
         $this->assertSame(1, (int) $u1->career_pr_matches);
 
         // --- FLAG OFF ---
-        config(['gnubg.motor_career' => false]);
+        config(['gnubg.motor_career' => 'off']);
         $u2 = $this->user();
         $mr2 = MatchResult::create([
             'user_id'        => $u2->id,
