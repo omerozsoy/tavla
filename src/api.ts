@@ -3063,10 +3063,13 @@ export async function settleRoomConfirmed(
   return last
 }
 
-export async function cancelMatchmake(): Promise<void> {
+export async function cancelMatchmake(opts: { keepalive?: boolean } = {}): Promise<void> {
+  // keepalive=true → sayfa kapanırken/gizlenirken de teslim (sekme kapat / mobil arka plan ->
+  // seeker ÖLÜ kalmasın; hayalet-seeker ABANDON bug'ının ÖNLEYİCİ tarafı; sunucu void'i yedek).
   await req('/matchmaking/cancel', {
     method: 'POST',
     body: JSON.stringify({ token: playerToken() }),
+    keepalive: opts.keepalive,
   })
 }
 

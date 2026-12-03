@@ -1272,6 +1272,8 @@ export default function App() {
   // kendini "Oyun Arayanlar"da "Rakip Bekleniyor" + İptal ile görür. true iken poll eşleşmeyi
   // (status 'playing') yakalayınca auto-enter effect'i oyuna sokar.
   const awaitingMatchRef = useRef(false)
+  // Havuz araması (mm_waiting) AÇIK mı — pagehide/visibility listener'ı (mount'ta bağlı) taze okusun.
+  const seekingRef = useRef(false)
   const [shopOpen, setShopOpen] = useState(false) // magaza modali
   // "Mağaza" düğmesi DAİMA mağaza ANA sayfasını açar (son görülen ürün overlay'ini DEĞİL). shopProduct/
   // shopTab state'i önceki gezintiden kalıp URL'i /magaza/<kat>/<ürün>'e kuruyordu -> düğmeyle girince
@@ -4298,6 +4300,8 @@ export default function App() {
   // (mount'ta bir kez bağlanır) güncel maç durumuyla flush edebilsin diye.
   const flushLogRef = useRef<(final: boolean, keepalive?: boolean) => void>(() => {})
   flushLogRef.current = flushMatchLog
+  // Havuz araması açık mı (mm_waiting veya eşleşme bekleniyor) -> pagehide'da seeker'ı iptal etmek için.
+  seekingRef.current = room?.status === 'mm_waiting' || awaitingMatchRef.current
 
   // turnsPlayed'i ref'e yansit (commitTurn aninda ortak sira degeri icin).
   useEffect(() => {
@@ -4417,6 +4421,13 @@ export default function App() {
     const onHide = () => {
       const rec = gameRecordRef.current
       if (rec && !rec.done && rec.events.length > 0) flushLogRef.current(false, true)
+      // HAYALET-SEEKER ÖNLEME: havuz araması açıkken sekme kapatma/mobil arka plan/çökme ->
+      // keepalive ile seeker'ı İPTAL et (in-app geçiş handler'ları bu yolları yakalamaz). Sunucu
+      // no-contest void'i yedek kalsa da ghost maç HİÇ başlamasın (rakip boşa oturmasın).
+      if (seekingRef.current) {
+        seekingRef.current = false
+        cancelMatchmake({ keepalive: true }).catch(() => {})
+      }
     }
     const onVis = () => {
       if (document.visibilityState === 'hidden') onHide()
