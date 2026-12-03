@@ -8,6 +8,7 @@ use App\Services\Analysis\AnalysisOrchestrator;
 use App\Services\CareerPrService;
 use App\Support\RankService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 
 /**
@@ -98,8 +99,71 @@ class MotorCareerDiffTest extends TestCase
 
         $result = $this->artisan('tavla:motor-career-diff');
         $result->assertSuccessful();
-        // Çıktıda en az bir değişim bildirilmeli
-        $result->expectsOutputToContain('1');
+        // Çıktıda "rütbe değişir" ifadesi geçmeli (özet satırından okunur)
+        $result->expectsOutputToContain('rütbe değişir');
+    }
+
+    // ── Test 5: diff flag'den bağımsız — motor_career=true/false sonucu DEĞİŞTİRMEZ ──
+    // Kurulum: hem gnubg hem motor kararı olan maç + yalnız motor kararı olan maç.
+    // Flag=true'da eligibleMatches() motor filtresini uygular → gnubg tarafı motor setinden hesaplanır.
+    // Düzeltilmiş komut her engine'i kendi sorgusundan hesaplar → flag değişince sonuç aynı kalır.
+    public function test_diff_is_flag_independent(): void
+    {
+        \App\Models\Setting::put('rank_system_active', '1');
+
+        $u = $this->user('flagtest', rating: 2350);
+
+        // Maç A: hem gnubg hem motor analizi var
+        for ($i = 0; $i < 10; $i++) {
+            $this->mr($u, gnubg: 9.0, motor: 2.0, dec: 20);
+        }
+
+        // Maç B: YALNIZ motor analizi (gnubg_pr null) — flag=true'da eligibleMatches() bunu dahil eder,
+        // flag=false'da eligibleMatches() bunu dışlar (pr_decisions null, pr_equity_lost null).
+        // Düzeltilmiş komut: gnubg sorgusuna bu satır GİRMEZ (pr_decisions null → koşul sağlanmaz),
+        // motor sorgusuna GİRER — flag ne olursa olsun.
+        $mrOnly = MatchResult::create([
+            'user_id'         => $u->id,
+            'won'             => true,
+            'opponent_rating' => 1500,
+            'rating_before'   => 1500,
+            'rating_after'    => 1500,
+            'delta'           => 0,
+            'match_length'    => 5,
+            'match_type'      => 'match',
+            'pr'              => null,
+            'room_code'       => 'R'.(++$this->room),
+            'pr_equity_lost'  => null,
+            'pr_decisions'    => null,
+        ]);
+        $mrOnly->forceFill([
+            'gnubg_pr'           => null,
+            'motor_pr'           => 1.5,
+            'motor_pr_decisions' => 20,
+        ])->save();
+
+        // Artisan::call() + Artisan::output() ile özet satırını yakala (PendingCommand output getter yok)
+        config(['gnubg.motor_career' => false]);
+        Artisan::call('tavla:motor-career-diff');
+        $outFalse = Artisan::output();
+
+        // flag=true ile çalıştır
+        config(['gnubg.motor_career' => true]);
+        Artisan::call('tavla:motor-career-diff');
+        $outTrue = Artisan::output();
+
+        // Her iki çalışmada da "rütbe değişir" ifadesi geçmeli
+        $this->assertStringContainsString('rütbe değişir', $outFalse);
+        $this->assertStringContainsString('rütbe değişir', $outTrue);
+
+        // Özet satırındaki rütbe-kayma sayısı aynı olmalı (flag-independence)
+        preg_match('/(\d+) rütbe değişir/', $outFalse, $mFalse);
+        preg_match('/(\d+) rütbe değişir/', $outTrue, $mTrue);
+        $this->assertSame(
+            $mFalse[1] ?? 'missing',
+            $mTrue[1] ?? 'missing',
+            'rütbe kayması sayısı motor_career flag değişince FARKLI olmamalı'
+        );
     }
 
     // ── Test 3: --limit=N çalışır, başarılı ─────────────────────────────────

@@ -2,9 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Models\MatchResult;
 use App\Models\User;
 use App\Services\Analysis\AnalysisOrchestrator;
-use App\Services\CareerPrService;
 use App\Support\RankDivisions;
 use App\Support\RankService;
 use Illuminate\Console\Command;
@@ -36,7 +36,6 @@ class MotorCareerDiff extends Command
         $epMin     = RankDivisions::epThresholds();
         $rankActive = RankService::active();
 
-        $svc = app(CareerPrService::class);
         $minDec = AnalysisOrchestrator::MIN_PR_DECISIONS;
 
         $processed  = 0;
@@ -48,7 +47,7 @@ class MotorCareerDiff extends Command
             ->where('is_system', false)
             ->select(['id', 'nickname', 'rating', 'career_pr', 'rank_key'])
             ->chunkById(200, function ($users) use (
-                $svc, $minDec, $ratingMin, $prMax, $epMin, $rankActive,
+                $minDec, $ratingMin, $prMax, $epMin, $rankActive,
                 $limit, $showTable,
                 &$processed, &$rankShift, &$absDeltas, &$tableRows
             ) {
@@ -57,19 +56,26 @@ class MotorCareerDiff extends Command
                         return false;
                     }
 
-                    // ── Her iki tarafı TEK sorguda hesapla ──────────────────
-                    $rows = $svc->eligibleMatches($u->id)
-                        ->whereNotNull('match_length')
-                        ->get(['match_length', 'gnubg_pr', 'pr_decisions', 'motor_pr', 'motor_pr_decisions']);
+                    // ── gnubg tarafı: BAYRAKTAN BAĞIMSIZ kendi uygunluk sorgsu ─
+                    // eligibleMatches() KULLANILMAZ — o flag'e göre dal değiştirir.
+                    $baseQuery = fn () => MatchResult::where('user_id', $u->id)
+                        ->real()
+                        ->whereNotNull('room_code')
+                        ->where('rated', true)
+                        ->where(fn ($q) => $q->whereNull('match_length')->orWhere('match_length', '!=', 1));
 
-                    // gnubg tarafı
+                    $gRows = $baseQuery()
+                        ->where('pr_decisions', '>=', $minDec)
+                        ->where(fn ($q) => $q->whereNotNull('pr_equity_lost')->orWhereNotNull('gnubg_pr'))
+                        ->get(['match_length', 'gnubg_pr', 'pr_decisions']);
+
                     $gWsum = 0.0;
                     $gWdec = 0;
-                    $ep    = 0;
-                    foreach ($rows as $r) {
-                        $ep    += (int) $r->match_length;
-                        $dec    = (int) $r->pr_decisions;
-                        $pr     = $r->gnubg_pr;
+                    $gEp   = 0;
+                    foreach ($gRows as $r) {
+                        $gEp += (int) $r->match_length;
+                        $dec  = (int) $r->pr_decisions;
+                        $pr   = $r->gnubg_pr;
                         if ($pr !== null && $dec >= $minDec) {
                             $gWsum += (float) $pr * $dec;
                             $gWdec += $dec;
@@ -77,12 +83,19 @@ class MotorCareerDiff extends Command
                     }
                     $gWindowPr = $gWdec > 0 ? round($gWsum / $gWdec, 2) : null;
 
-                    // motor tarafı (yalnız motor_pr dolu satırlar)
+                    // ── motor tarafı: BAYRAKTAN BAĞIMSIZ kendi uygunluk sorgusu ─
+                    $mRows = $baseQuery()
+                        ->where('motor_pr_decisions', '>=', $minDec)
+                        ->whereNotNull('motor_pr')
+                        ->get(['match_length', 'motor_pr', 'motor_pr_decisions']);
+
                     $mWsum = 0.0;
                     $mWdec = 0;
-                    foreach ($rows as $r) {
-                        $dec = (int) $r->motor_pr_decisions;
-                        $pr  = $r->motor_pr;
+                    $mEp   = 0;
+                    foreach ($mRows as $r) {
+                        $mEp += (int) $r->match_length;
+                        $dec  = (int) $r->motor_pr_decisions;
+                        $pr   = $r->motor_pr;
                         if ($pr !== null && $dec >= $minDec) {
                             $mWsum += (float) $pr * $dec;
                             $mWdec += $dec;
@@ -90,12 +103,12 @@ class MotorCareerDiff extends Command
                     }
                     $mWindowPr = $mWdec > 0 ? round($mWsum / $mWdec, 2) : null;
 
-                    // ── Rütke türet (her iki taraf; eşikler AYNI) ───────────
+                    // ── Rütbe türet (her iki taraf; eşikler AYNI, EP kendi seti) ─
                     $gRank = $rankActive
-                        ? RankService::effectiveKeyFrom((int) ($u->rating ?? 1500), $gWindowPr, $ep, $ratingMin, $prMax, $epMin)
+                        ? RankService::effectiveKeyFrom((int) ($u->rating ?? 1500), $gWindowPr, $gEp, $ratingMin, $prMax, $epMin)
                         : null;
                     $mRank = $rankActive
-                        ? RankService::effectiveKeyFrom((int) ($u->rating ?? 1500), $mWindowPr, $ep, $ratingMin, $prMax, $epMin)
+                        ? RankService::effectiveKeyFrom((int) ($u->rating ?? 1500), $mWindowPr, $mEp, $ratingMin, $prMax, $epMin)
                         : null;
 
                     $shifted = ($gRank !== $mRank);
