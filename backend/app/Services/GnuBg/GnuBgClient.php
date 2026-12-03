@@ -300,6 +300,32 @@ class GnuBgClient
     }
 
     /**
+     * BOT ANALİZİ — motor_bot bayrağına göre yönlendir.
+     * Kapalı  → analyze() ile aynı yol (gnubg ön plan + arka plan fallback).
+     * Açık    → YALNIZ motor foreground havuzu; havuz down → null (gnubg'ye ASLA düşmez).
+     * BotMoveService (Faz-6 Task 2) bu metodu çağırır.
+     */
+    public function analyzeBot(array $position): ?array
+    {
+        if (! config('gnubg.motor_bot')) {
+            return $this->analyze($position);
+        }
+
+        // Motor-only: yalnız foreground havuzu (ön plan), arka plan/gnubg fallback YOK.
+        $fg = $this->motorForegroundBases();
+        if ($fg === []) {
+            Log::warning('bot.motor-no-bases', ['msg' => 'motor_bot=true ama motor_url/backup boş']);
+
+            return null;
+        }
+        if (count($fg) > 1) {
+            shuffle($fg);
+        }
+
+        return $this->tryAnalyze($fg, $position);
+    }
+
+    /**
      * ARKA PLAN analiz (PR/heal): arka plan havuzunu (GNUBG_ANALYSIS_URLS) yük-dengeli + failover kullanır
      * ki CANLI botun ön plan instance'larını MEŞGUL ETMESİN (maç sırasında "onayla" takılmasın). Arka plan
      * havuzu tanımsızsa ön planı kullanır (izolasyon yok = geriye dönük). Arka plan tümü düşükse ön plana

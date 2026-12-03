@@ -113,4 +113,9 @@ return [
     'motor_heavy_urls' => env('GNUBG_MOTOR_HEAVY_URLS', ''),
     // motor_units: systemd/supervisor birim adları (virgüllü); motorUnitNames.
     'motor_units' => env('GNUBG_MOTOR_UNITS', ''),
+
+    // --- MOTOR BOT (Faz 6) -------------------------------------------------------------------
+    // true → BotMoveService::analyze() çağrıları YALNIZ motor foreground havuzuna gider (gnubg YOK).
+    // Motor havuzu down → null (sessiz gnubg fallback ASLA). false → eski davranış (gnubg).
+    'motor_bot' => (bool) env('GNUBG_MOTOR_BOT', false),
 ];
