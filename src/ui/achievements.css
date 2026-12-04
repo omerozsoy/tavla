@@ -36,6 +36,12 @@
   background: color-mix(in srgb, var(--accent) 5%, transparent);
   margin-bottom: 14px;
 }
+.ach-note {
+  margin: -6px 0 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
 .ach-sum-total {
   display: flex;
   align-items: center;

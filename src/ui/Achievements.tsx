@@ -204,6 +204,7 @@ export default function Achievements({ onClose, embed = false, loggedIn = true }
           </div>
         </div>
       )}
+      {loggedIn && <p className="ach-note">{t('ach.rankedOnly')}</p>}
 
       {/* Kategori filtreleri */}
       <div className="ach-cats" role="tablist">

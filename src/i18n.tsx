@@ -1215,6 +1215,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'ach.title': 'Başarılarım',
   'menu.achievements': 'Başarılarım',
   'ach.total': 'Toplam Rozet',
+  'ach.rankedOnly': 'Bilgi: Başarılar ve rozetler yalnızca puanlı maçlarda ilerler. Bot maçları ve puansız (dostluk) maçlar sayılmaz; anlayışınız için teşekkürler.',
   'ach.empty': 'Bu kategoride rozet yok.',
   'ach.viewAll': 'Tümünü gör',
   'ach.viewBadge': 'Rozeti Gör',

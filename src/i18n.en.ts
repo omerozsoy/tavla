@@ -1191,6 +1191,7 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'ach.title': 'Achievements',
   'menu.achievements': 'Achievements',
   'ach.total': 'Total Badges',
+  'ach.rankedOnly': 'Note: achievements and badges only progress in rated matches. Bot games and unrated (casual) matches don’t count — thanks for understanding.',
   'ach.empty': 'No badges in this category.',
   'ach.viewAll': 'View all',
   'ach.viewBadge': 'View Badge',
