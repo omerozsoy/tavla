@@ -186,10 +186,10 @@ def test_cube_response_uses_doubler_score_frame():
         f"take doubleTake={take_eq['doubleTake']} must match offer "
         f"doubleTake={off_eq['doubleTake']} (doubler's score frame)")
     assert math.isclose(take_eq["noDouble"], off_eq["noDouble"], abs_tol=1e-6)
-    # Anchor to the engine's own x_mwc at the doubler's TRUE need (white needs 3):
-    # the pre-fix buggy value (~0.07561, black's need=5 frame) is excluded.
-    # 2026-12-04 XG-fixed motor: true frame 0.0899 (was 0.10454); responder-frame bug ~0.0756.
-    assert take_eq["doubleTake"] > 0.085, (
+    # Anchor to gnubg at the doubler's TRUE frame (white 2-0 to 5, needs 3): gnubg 1.08 0-ply on this
+    # exact position gives DT -0.667 / ND -0.026 (cubeful: Black owns the 2-cube and recube-vigs);
+    # ours (gnubg Cl2CfMatch port, 2-ply probs) -0.678 / -0.014. (Dead-cube era anchor was > 0.09.)
+    assert abs(take_eq["doubleTake"] - (-0.667)) < 0.05, (
         f"doubleTake={take_eq['doubleTake']} looks like the responder's frame")
 
 

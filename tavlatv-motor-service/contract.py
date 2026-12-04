@@ -334,7 +334,7 @@ def _diceless_response(pos: dict, t0: float) -> dict:
     cube_ply = int(pos.get("cubePlies", 0) or 0)
     if cube_ply > 0 and hasattr(xs, "analyze_deep"):
         r = xs.analyze_deep(X, O, cube_value, 0, match_len, score_a, score_b, crawford,
-                            ply=min(_engine_ply(cube_ply), _LIVE_MAX_PLY))  # gnubg -> motor ply (review ile ayni)
+                            ply=min(cube_ply, _LIVE_MAX_PLY))  # pre-roll: gnubg ply == motor ply (bkz _engine_ply)
     else:
         r = xs.analyze(X, O, cube_value, 0, match_len, score_a, score_b, crawford)
 
@@ -593,7 +593,9 @@ _LIVE_MAX_PLY = int(os.environ.get("TAVLATV_LIVE_MAX_PLY", "3"))
 
 
 def _engine_ply(gnubg_plies):
-    """gnubg N-ply -> motor ply N+1. The motor counts XG-style (ply 1 = static eval) and its
+    """CHECKER decisions only: gnubg N-ply -> motor ply N+1. (Pre-roll CUBE evals: gnubg N-ply ==
+    motor eval_pos N — both are N chance layers; 125898 10 cubes: motor 2 |dwin| .34 in 0.3s vs
+    motor 3 .42 in 20s. The +1 here is because the motor's checker ply counts the move itself.) The motor counts XG-style (ply 1 = static eval) and its
     net only reads 'just-moved' positions right, so EVEN motor plies are off by a tempo
     (856327 #9: ply2 win .43/gammon .41 vs gnubg .64/.20; pre-roll cube ply0/2 flip the
     decision). gnubg 2-ply == motor 3-ply (same best move, sane probs)."""
@@ -843,7 +845,7 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
             if kind == "cube":
                 if data in ("double", "take", "drop"):
                     e = _review_cube(xs, pos["points"], pos["bar"], pos["off"], color, data,
-                                     cube_val, cube_owner, match_len, eply, gscore, is_crawford)
+                                     cube_val, cube_owner, match_len, plies, gscore, is_crawford)
                 else:  # beaver etc. — placeholder (board still shown)
                     snap = {"points": list(pos["points"]), "bar": dict(pos["bar"]),
                             "off": dict(pos["off"]), "turn": color,
@@ -898,7 +900,7 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
                 win = (pr[0] + pr[1] + pr[2]) if pr else 1.0
                 if win >= 0.5:
                     md = _review_cube(xs, pos["points"], pos["bar"], pos["off"], color, "no-double",
-                                      cube_val, cube_owner, match_len, eply, gscore, is_crawford)
+                                      cube_val, cube_owner, match_len, plies, gscore, is_crawford)
                     mc = md.get("cube") or {}
                     if mc.get("recommended") == "double" and (mc.get("loss") or 0.0) >= 0.001:
                         md["seq"] = len(log)
