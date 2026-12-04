@@ -3433,13 +3433,20 @@ export default function App() {
   useEffect(() => {
     if (!home) return
     let cancelled = false
-    listTournaments()
-      .then((ts) => {
-        if (!cancelled) setLobbyTourns(ts.filter((x) => x.status !== 'finished'))
-      })
-      .catch(() => {})
+    const load = () =>
+      listTournaments()
+        .then((ts) => {
+          if (!cancelled) setLobbyTourns(ts.filter((x) => x.status !== 'finished'))
+        })
+        .catch(() => {})
+    load()
+    // Ana sayfada acik kaldikca durum degisimi (basladi/bitti) yansisin; gizli sekmede cekme.
+    const iv = setInterval(() => {
+      if (document.visibilityState === 'visible') load()
+    }, 30_000)
     return () => {
       cancelled = true
+      clearInterval(iv)
     }
   }, [home])
 
