@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\GameLog;
+use App\Models\MatchMove;
+use App\Models\MatchResult;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -236,6 +238,34 @@ class GameLogTest extends TestCase
         ])->assertOk();
 
         $this->getJson('/api/game-logs/HALF01/mat')->assertStatus(404);
+    }
+
+    public function test_half_recorded_bot_match_exports_server_mat(): void
+    {
+        // Bot maçı: yalnız insan (beyaz) turlarını yükler; sunucu match_moves'ta maçın TAMAMI var.
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+        $this->postJson('/api/game-logs', [
+            'uid' => 'BOT01', 'slot' => 'p1', 'mode' => 'online', 'target' => 5,
+            'status' => 'finished', 'winner' => 'white',
+            'events' => [['g' => 1, 's' => 0, 'p' => 'W', 'd' => '3-1', 'm' => '8/5 6/5', 'o' => 0]],
+        ])->assertOk();
+        foreach ([
+            ['seq' => 0, 'player' => 'white', 'kind' => 'move', 'dice' => [3, 1], 'notation' => '8/5 6/5'],
+            ['seq' => 1, 'player' => 'black', 'kind' => 'move', 'dice' => [3, 2], 'notation' => '24/23 13/11'],
+            ['seq' => 2, 'ord' => 9, 'player' => 'white', 'kind' => 'end', 'winner' => 'white', 'points' => 1, 'cube_value' => 1],
+        ] as $r) {
+            MatchMove::create(array_merge(['room_id' => 1, 'room_code' => 'BOT01', 'game_no' => 1, 'ord' => 0, 'pos' => ['points' => []]], $r));
+        }
+        MatchResult::create([
+            'user_id' => $user->id, 'won' => true, 'opponent_rating' => 1000, 'rating_before' => 1000,
+            'rating_after' => 1016, 'delta' => 16, 'room_code' => 'BOT01', 'match_length' => 5,
+            'log' => json_encode(['hc' => 'white', 'log' => []]),
+        ]);
+
+        $mat = $this->getJson('/api/game-logs/BOT01/mat')->assertOk()->json('mat');
+        $this->assertStringContainsString('31: 8/5 6/5', $mat);
+        $this->assertStringContainsString('32: 24/23 13/11', $mat);   // botun hamlesi de var
     }
 
     public function test_mat_text_built_from_compact_turns(): void

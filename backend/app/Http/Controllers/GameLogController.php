@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\GameLog;
+use App\Models\MatchResult;
 use App\Models\Room;
 use App\Support\RoomAccess;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 /**
@@ -85,7 +88,7 @@ class GameLogController extends Controller
 
         try {
             $log = GameLog::firstOrCreate(['uid' => $uid], $meta);
-        } catch (\Illuminate\Database\QueryException $e) {
+        } catch (QueryException $e) {
             // Eşzamanlı oluşturma yarışı: kayıt oluştu, tekrar oku.
             $log = GameLog::where('uid', $uid)->firstOrFail();
         }
@@ -169,6 +172,15 @@ class GameLogController extends Controller
                 }
             }
             if (($w === 0) !== ($b === 0)) { // tam biri 0, diğeri > 0 -> yarım kayıt
+                // BOT maçında bot turlarını hiçbir istemci yüklemez -> kayıt HER ZAMAN yarım ve
+                // istemci yerel buildMatXg'e düşüyordu (XG "invalid moves", room 117939). Sunucu
+                // hamle kaydı (match_moves -> MatchResult::matText, Maç Analizleri ile aynı) varsa onu ver.
+                $mr = MatchResult::where('room_code', $uid)->latest('id')->first();
+                $mat = $mr ? rescue(fn () => $mr->matText(), '', false) : '';
+                if (trim($mat) !== '') {
+                    return response()->json(['mat' => $mat, 'filename' => $mr->matFilename()]);
+                }
+
                 return response()->json(['message' => 'Kayıt eksik'], 404);
             }
         }
@@ -179,11 +191,12 @@ class GameLogController extends Controller
         try {
             $mat = $log->matText();
         } catch (\RuntimeException $e) {
-            \Illuminate\Support\Facades\Log::warning('Canonical MAT export rejected inconsistent game log', [
+            Log::warning('Canonical MAT export rejected inconsistent game log', [
                 'uid' => $uid,
                 'log_id' => $log->id,
                 'error' => $e->getMessage(),
             ]);
+
             return response()->json(['message' => 'Kayıt tutarsız.'], 422);
         }
 
