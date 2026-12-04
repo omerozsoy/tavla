@@ -183,7 +183,7 @@ def analyze_moves(X, O, dice, ply=2, top_k=None, fast=True, mf=None, mf_inner=No
 
 
 def analyze_moves_adaptive(X, O, dice, base_ply=3, esc_ply=4, top_gap=0.040,
-                           max_seconds=10.0, movefilter="large"):
+                           max_seconds=10.0, movefilter="large", mf_inner=None):
     """L12 adaptif: base_ply taban analiz, en-iyiyle top_gap içindeki yakın adayları
     esc_ply'a yükselt (yakın-berabere'yi derinlikle kır), maxSeconds yumuşak duvar.
     Dönüş şekli analyze_moves ile aynı (en iyiden kötüye, notasyonlu)."""
@@ -194,6 +194,7 @@ def analyze_moves_adaptive(X, O, dice, base_ply=3, esc_ply=4, top_gap=0.040,
         board["offX"], board["offO"], "O", list(dice),
         int(base_ply), int(esc_ply), float(top_gap),
         mf[0], mf[1], mf[2], _PARALLEL, float(max_seconds), _dummy_cb,
+        tuple(mf_inner) if mf_inner else None,
     )
     return _join(board, dice, rust)
 

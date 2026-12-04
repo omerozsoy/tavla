@@ -475,6 +475,24 @@ def _diceless_response(pos: dict, t0: float) -> dict:
     # Derin küp: PHP applyEval cubePlies gonderir (L1-10=2, L11/12=3). Motor destekliyorsa
     # (Rust bridge) N-ply pre-roll eval; yoksa (tam-Python xs) statik 0-ply (bugunku).
     cube_ply = int(pos.get("cubePlies", 0) or 0)
+    cube_in = pos.get("cube") if isinstance(pos.get("cube"), dict) else {}
+    owner = _owner_code(cube_in.get("owner"), turn)
+    if (cube_ply > 0 and _LIVE_CUBE_RECURSIVE and _cubeful_rs() is not None
+            and not (match_len > 0 and crawford)):
+        # same recursive cubeful search as the review (gnubg n-ply, ~0.1s); the analyze_deep path
+        # below ran into its 2s wall on every call (bot cube turn + bestLegalByGnubg N calls).
+        # evaluate probs stay the cheap static ones (only bestLegalByGnubg ranks by them).
+        eq = _cubeful_rec_equities(X, O, cube_value, owner, match_len, score_a, score_b,
+                                   min(cube_ply, _LIVE_CUBE_MAX_PLY))
+        eq.pop("win", None)
+        r = xs.analyze(X, O, cube_value, owner, match_len, score_a, score_b, crawford)
+        return {
+            "gnubgid": pos.get("gnubgid"),
+            "evaluate": [float(r["win"]), float(r["gammon"]), float(r["bg"]),
+                         float(r["opp_gammon"]), float(r["opp_bg"])],
+            "cube": {"proper": _PROPER.get(_cube_decision(eq), "no double"), "equities": eq},
+            "diag": {"response_ms": int((time.monotonic() - t0) * 1000), "cube": "recursive"},
+        }
     if cube_ply > 0 and hasattr(xs, "analyze_deep"):
         r = xs.analyze_deep(X, O, cube_value, 0, match_len, score_a, score_b, crawford,
                             ply=min(cube_ply, _LIVE_MAX_PLY))  # pre-roll: gnubg ply == motor ply (bkz _engine_ply)
@@ -531,11 +549,13 @@ def analyze_response(pos: dict) -> dict:
             top_gap=float(pos.get("topGap", 0.040)),
             max_seconds=float(pos.get("maxSeconds", 10.0)),
             movefilter=pos.get("movefilter", "large"),
+            mf_inner=_LIVE_MF_INNER,
         )  # best->worst
     else:
         # fast=True: numpy forward (~3.5x), kalite-notr (benchmark: best-move uyumu
         # %100, loss delta 0.0001) — canli hint icin guvenli hizlandirma.
-        moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True)  # best->worst
+        kw = {"mf_inner": _LIVE_MF_INNER} if hasattr(xs, "analyze_deep") else {}  # Rust only
+        moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True, **kw)  # best->worst
 
     # Match play: rank by EMG at this score (bot + hint + played.loss all match-aware).
     turn = pos.get("turn", "white")
@@ -741,6 +761,13 @@ _REVIEW_MF_INNER = tuple(float(v) if "." in v else int(v)
 
 _CUBE_RECURSIVE = os.environ.get("TAVLATV_CUBE_RECURSIVE", "1") == "1"  # gnubg-style recursive cubeful review
 _LIVE_MAX_PLY = int(os.environ.get("TAVLATV_LIVE_MAX_PLY", "3"))
+# live bot/hint: inner nodes pick each roll's reply like gnubg (0-ply best only; "" = root filter
+# all the way down, the old behaviour). Cube: recursive Rust cubeful (0 = old analyze_deep path).
+_LIVE_MF_INNER = tuple(float(v) if "." in v else int(v)
+                       for v in os.environ.get("TAVLATV_LIVE_MF_INNER", "0,1,0.0").split(",") if v) or None
+_LIVE_CUBE_RECURSIVE = os.environ.get("TAVLATV_LIVE_CUBE_RECURSIVE", "1") == "1"
+# recursive cube depth cap: ply 2 ~0.06s, ply 3 ~24s (8 replies per roll at every level) -> live 2.
+_LIVE_CUBE_MAX_PLY = int(os.environ.get("TAVLATV_LIVE_CUBE_MAX_PLY", "2"))
 
 
 def _engine_ply(gnubg_plies):
