@@ -4859,76 +4859,107 @@ class RoomController extends Controller
             $room->save();
 
             // BOT ODASI: insan (p1) teklif etti -> bot HEMEN yanıtlar (bekleyen teklif bırakmaz).
-            // KARARI gnubg VERİR (take/drop); gnubg yoksa güvenli TAKE. Sonuç poll ile senkronlanır
-            // (frontend cube handler zaten poll'a güvenir).
+            // Teklif burada commit edilir; gnubg kararı KİLİT DIŞINDA alınıp botRespondToOffer'da
+            // kısa kilitle uygulanır (motor L12 ~7sn -> kilitte bekleyen istekler 1205 alıyordu).
             if ($room->bot && $slot === 'p1') {
-                $decision = 'take';
-                try {
-                    $decision = app(BotMoveService::class)->chooseCube(
-                        is_array($room->server_state) ? $room->server_state : [], $sm, 'respond',
-                        (int) ($room->bot_level ?? 10), $room->p1_user_id
-                    );
-                } catch (\Throwable $e) {
-                    $decision = 'take';
-                }
-
-                if ($decision === 'drop') {
-                    // Bot PES: teklif eden insan (white) MEVCUT küp değerinde oyunu kazanır.
-                    $sm['cube']['pending'] = null;
-                    $room->server_match = $sm;
-                    $this->recordAction($room, [
-                        'game_no' => (int) ($sm['gameNo'] ?? 1), 'seq' => (int) ($sm['turns'] ?? 0), 'ord' => -2,
-                        'player' => 'black', 'kind' => 'drop', 'pos' => $room->server_state,
-                        'cube_value' => (int) $cube['value'], 'mctx' => $this->moveMctx($room),
-                    ]);
-                    $matchDone = $this->applyGameResult($room, 'white', (int) $cube['value']);
-                    if ($matchDone) {
-                        $this->markDropFinished($room, 'white');
-                    }
-                    $room->server_version = (int) $room->server_version + 1;
-                    // SAAT: teklif beklerken saat/tur bottaydı (p2, yanıtlayan). Bot karar verdi ->
-                    // segmenti kapat, yeni oyun/oda-sonu durumuna göre saati yeniden sür (cubeRespond
-                    // drop dalıyla simetrik). Yoksa turn_slot 'p2'de KİLİTLENİR.
-                    $this->driveAuthoritativeClock($room, 'p2', microtime(true));
-                    $this->graceHumanAfterBot($room);
-                    $room->save();
-
-                    return response()->json([
-                        'match' => $room->server_match, 'version' => (int) $room->server_version,
-                        'bot_cube' => 'drop', 'winner' => 'white', 'match_done' => $matchDone,
-                    ]);
-                }
-
-                // TAKE: ikiye katla, küp bota (black) geçer, teklif temizlenir. Sıra insanda (zarını atar).
-                $this->recordAction($room, [
-                    'game_no' => (int) ($sm['gameNo'] ?? 1), 'seq' => (int) ($sm['turns'] ?? 0), 'ord' => -2,
-                    'player' => 'black', 'kind' => 'take', 'pos' => $room->server_state,
-                    'cube_value' => (int) $cube['value'], 'mctx' => $this->moveMctx($room),
-                ]);
-                $sm['cube'] = ['value' => $cube['value'] * 2, 'owner' => 'black', 'pending' => null];
-                $room->server_match = $sm;
-                $room->server_version = (int) $room->server_version + 1;
-                // SAAT: teklif beklerken saat/tur bottaydı (p2, yanıtlayan). Bot 'take' dedi -> teklif
-                // çözüldü, sıra insana (p1, zarını atar) döner. Segmenti p2 için kapat -> turn_slot p1'e
-                // geçsin (cubeRespond take dalıyla simetrik). Bu satır OLMADAN turn_slot 'p2'de KİLİTLENİR:
-                // insan p1 poll'u onUpdate'te "yetkisiz" (requester!=current) sayılıp saati ilerletemez
-                // -> "bot almadı, saat durdu, bot bekliyor" DONMASI. graceHumanAfterBot reveal süresini yazmaz.
-                $this->driveAuthoritativeClock($room, 'p2', microtime(true));
-                $this->graceHumanAfterBot($room);
-                $room->save();
-
-                return response()->json([
-                    'match' => $room->server_match, 'version' => (int) $room->server_version, 'bot_cube' => 'take',
-                ]);
+                return [
+                    'key' => $this->botDecisionKey($room->fresh()), // DB'den okunmuş haliyle (faz C ile aynı)
+                    'state' => is_array($room->server_state) ? $room->server_state : [], 'sm' => $sm,
+                    'level' => (int) ($room->bot_level ?? 10), 'uid' => $room->p1_user_id,
+                ];
             }
 
             return response()->json(['match' => $room->server_match, 'version' => (int) $room->server_version]);
         }, 5); // deadlock-retry (bkz roll)
+        if (is_array($resp)) {
+            $resp = $this->botRespondToOffer($code, $resp);
+        }
 
         $this->markAuthoritativeCommandResult($code, $data, $resp);
         $this->broadcastRoom($code); // gerçek-zamanlı push (dormant: BROADCAST_CONNECTION=null iken no-op)
 
         return $resp;
+    }
+
+    /**
+     * Bot odasında insanın küp teklifine botun yanıtı. KARARI gnubg VERİR (take/drop); gnubg yoksa
+     * güvenli TAKE. Motor çağrısı oda kilidi DIŞINDA; uygulama kısa kilitte, görüntü anahtarı
+     * doğrulanarak. Sonuç poll ile senkronlanır (frontend cube handler zaten poll'a güvenir).
+     *
+     * @param  array{key:string,state:array,sm:array,level:int,uid:?int}  $snap  teklif commit'i anındaki görüntü
+     */
+    private function botRespondToOffer(string $code, array $snap): JsonResponse
+    {
+        $decision = 'take';
+        try {
+            $decision = app(BotMoveService::class)->chooseCube($snap['state'], $snap['sm'], 'respond', $snap['level'], $snap['uid']);
+        } catch (\Throwable $e) {
+            $decision = 'take';
+        }
+
+        return DB::transaction(function () use ($code, $snap, $decision) {
+            $room = Room::where('code', strtoupper($code))->lockForUpdate()->first();
+            $sm = $room && is_array($room->server_match) ? $room->server_match : null;
+            if (! $room || ! $sm || ! empty($sm['done']) || ($sm['cube']['pending'] ?? null) !== 'white') {
+                // Teklif artık beklemiyor (pes/süre/başka yanıt) -> bayat kararı UYGULAMA; güncel durumu dön.
+                return response()->json(['match' => $room?->server_match, 'version' => (int) $room?->server_version]);
+            }
+            if (! hash_equals($snap['key'], $this->botDecisionKey($room))) {
+                // ponytail: teklif hâlâ bekliyor ama oda değişmiş (pratikte olmaz) -> gnubg kararı bayat;
+                // yeniden sorgu yerine gnubg-yok yedeğiyle aynı güvenli TAKE (teklif ORPHAN kalmasın).
+                $decision = 'take';
+            }
+            $cube = $this->cubeOf($room);
+
+            if ($decision === 'drop') {
+                // Bot PES: teklif eden insan (white) MEVCUT küp değerinde oyunu kazanır.
+                $sm['cube']['pending'] = null;
+                $room->server_match = $sm;
+                $this->recordAction($room, [
+                    'game_no' => (int) ($sm['gameNo'] ?? 1), 'seq' => (int) ($sm['turns'] ?? 0), 'ord' => -2,
+                    'player' => 'black', 'kind' => 'drop', 'pos' => $room->server_state,
+                    'cube_value' => (int) $cube['value'], 'mctx' => $this->moveMctx($room),
+                ]);
+                $matchDone = $this->applyGameResult($room, 'white', (int) $cube['value']);
+                if ($matchDone) {
+                    $this->markDropFinished($room, 'white');
+                }
+                $room->server_version = (int) $room->server_version + 1;
+                // SAAT: teklif beklerken saat/tur bottaydı (p2, yanıtlayan). Bot karar verdi ->
+                // segmenti kapat, yeni oyun/oda-sonu durumuna göre saati yeniden sür (cubeRespond
+                // drop dalıyla simetrik). Yoksa turn_slot 'p2'de KİLİTLENİR.
+                $this->driveAuthoritativeClock($room, 'p2', microtime(true));
+                $this->graceHumanAfterBot($room);
+                $room->save();
+
+                return response()->json([
+                    'match' => $room->server_match, 'version' => (int) $room->server_version,
+                    'bot_cube' => 'drop', 'winner' => 'white', 'match_done' => $matchDone,
+                ]);
+            }
+
+            // TAKE: ikiye katla, küp bota (black) geçer, teklif temizlenir. Sıra insanda (zarını atar).
+            $this->recordAction($room, [
+                'game_no' => (int) ($sm['gameNo'] ?? 1), 'seq' => (int) ($sm['turns'] ?? 0), 'ord' => -2,
+                'player' => 'black', 'kind' => 'take', 'pos' => $room->server_state,
+                'cube_value' => (int) $cube['value'], 'mctx' => $this->moveMctx($room),
+            ]);
+            $sm['cube'] = ['value' => $cube['value'] * 2, 'owner' => 'black', 'pending' => null];
+            $room->server_match = $sm;
+            $room->server_version = (int) $room->server_version + 1;
+            // SAAT: teklif beklerken saat/tur bottaydı (p2, yanıtlayan). Bot 'take' dedi -> teklif
+            // çözüldü, sıra insana (p1, zarını atar) döner. Segmenti p2 için kapat -> turn_slot p1'e
+            // geçsin (cubeRespond take dalıyla simetrik). Bu satır OLMADAN turn_slot 'p2'de KİLİTLENİR:
+            // insan p1 poll'u onUpdate'te "yetkisiz" (requester!=current) sayılıp saati ilerletemez
+            // -> "bot almadı, saat durdu, bot bekliyor" DONMASI. graceHumanAfterBot reveal süresini yazmaz.
+            $this->driveAuthoritativeClock($room, 'p2', microtime(true));
+            $this->graceHumanAfterBot($room);
+            $room->save();
+
+            return response()->json([
+                'match' => $room->server_match, 'version' => (int) $room->server_version, 'bot_cube' => 'take',
+            ]);
+        }, 5); // deadlock-retry (bkz roll)
     }
 
     /**
@@ -5360,9 +5391,10 @@ class RoomController extends Controller
     /**
      * BOTU OYNAT (senkron çekirdek): sıra botta (black) ve maç sürerken; her turda
      *   (zar yoksa) sunucu zarı at -> gnubg ile hamle seç -> validator ile uygula -> skor/versiyon.
-     * Sıra insana dönünce / yeni oyun açılışı gerektiğinde / maç bitince durur. AYRI tx +
-     * lockForUpdate: iki eşzamanlı sürüş çakışamaz. gnubg/validator karar üretemezse
-     * BotUnavailableException (tx rollback -> insan hamlesi ayrı tx'te korunur).
+     * Sıra insana dönünce / yeni oyun açılışı gerektiğinde / maç bitince durur. Motor kararı oda
+     * kilidi DIŞINDA hesaplanır; uygulama kısa lockForUpdate tx'inde görüntü-anahtarı (botDecisionKey)
+     * doğrulanarak yapılır: iki eşzamanlı sürüş aynı hamleyi iki kez uygulayamaz. gnubg/validator karar
+     * üretemezse BotUnavailableException (o turun tx'i rollback -> insan hamlesi ayrı tx'te korunur).
      *
      * DÖNÜŞ: oynanan bot turlarının listesi (normalde 1). Her tur istemcinin botun hamlesini
      * BİREBİR canlandırıp loglayabilmesi için TAM bilgi taşır:
@@ -5374,28 +5406,33 @@ class RoomController extends Controller
      */
     private function driveBot(string $code): array
     {
+        $code = strtoupper($code);
         $dice = app(FairDiceService::class);
         $validator = app(MoveValidatorService::class);
         $bot = app(BotMoveService::class);
 
-        return DB::transaction(function () use ($code, $dice, $validator, $bot) {
-            $room = Room::where('code', strtoupper($code))->lockForUpdate()->first();
-            if (! $room || ! $room->bot) {
-                return [];
-            }
-            $turns = [];
-            $guard = 0;
-            while (true) {
-                if (++$guard > 100) { // sonsuz döngü kalkanı (normalde 1 iterasyon)
-                    break;
+        // MOTOR ANALİZİ KİLİT DIŞINDA: yeni motor L12'de ~7sn sürebilir. Eskiden chooseSteps/chooseCube
+        // oda satırı lockForUpdate altında çalışıyordu -> aynı odaya gelen poll/roll/resign/move kilitte
+        // bekleyip MySQL 1205 "Lock wait timeout" ile 500 alıyordu (insan pes bile edemiyordu). Artık her
+        // tur 3 faz: A) kısa kilit: koşullar + anlık görüntü (zar ATILMAZ, deterministik önizleme),
+        // B) kilitsiz: motor kararı, C) kısa kilit: görüntü AYNEN duruyorsa uygula (zar BURADA tek kez
+        // atılır); değiştiyse (pes/süre/başka sürüş) karar ATILIR, sınırlı sayıda yeniden hesaplanır.
+        $turns = [];
+        $staleRetries = 0;
+        for ($guard = 0; $guard < 100; $guard++) { // sonsuz döngü kalkanı (normalde 1 iterasyon)
+            // FAZ A — kısa kilit: oynama koşulları + kararın dayandığı anlık görüntü.
+            $snap = DB::transaction(function () use ($code, $dice) {
+                $room = Room::where('code', $code)->lockForUpdate()->first();
+                if (! $room || ! $room->bot) {
+                    return null;
                 }
                 $state = is_array($room->server_state) ? $room->server_state : null;
                 $sm = is_array($room->server_match) ? $room->server_match : null;
                 if (! $state || ! $sm || ! empty($sm['done'])) {
-                    break; // maç bitti / durum yok
+                    return null; // maç bitti / durum yok
                 }
                 if (($state['turn'] ?? 'white') !== 'black') {
-                    break; // sıra insanda (veya yeni oyun açılışı insan roll'una kaldı)
+                    return null; // sıra insanda (veya yeni oyun açılışı insan roll'una kaldı)
                 }
                 // KÜP KARARI BEKLİYOR -> bot OYNAMAZ (kritik). pending=black: bot KENDİ teklifini
                 // insanın take/drop yanıtına bekletir; pending=white: insan teklif etti (yanıt
@@ -5404,57 +5441,98 @@ class RoomController extends Controller
                 // kalır + tahta bozulur ("bot kendi küp teklifi dururken oynadı/takıldı"). Karar
                 // çözülünce (cube/respond ya da cube/offer) maybeDriveBot yeniden çağrılır.
                 if (($sm['cube']['pending'] ?? null) !== null) {
-                    break;
+                    return null;
+                }
+                $askCube = empty($state['dice']) && $this->cubeAvailability($room, 'black')['allowed'];
+                // Zar yoksa botun atacağı zar deterministik (seed+index) -> ÖNİZLE, ATMA. Gerçek atış
+                // faz C'de kilit altında botRoll ile (aynı zar) -> yeniden denemede zar iki kez atılmaz.
+                $rollState = $state;
+                if (empty($state['dice'])) {
+                    $roll = $this->nextBotDice($room, $dice);
+                    if ($room->isDirty()) {
+                        $room->save(); // ilk kez üretilen dice_seed kalıcı olsun (görüntü anahtarına girer)
+                    }
+                    $rollState['dice'] = $roll;
+                    $rollState['diceUsed'] = array_fill(0, count($roll), false);
                 }
 
-                // KÜP (gnubg): zar ATMADAN önce bot katlamayı düşünür. Kurallar cubeAvailability'de
-                // (sıra/açılış/sahiplik/64/ölü-küp/Crawford/1-puan). gnubg 'double' derse teklif et,
-                // sıra insana geçmeden DUR -> insan take/drop yanıtı bekle (frontend cubePending UI).
-                if (empty($state['dice']) && $this->cubeAvailability($room, 'black')['allowed']) {
+                return [
+                    'key' => $this->botDecisionKey($room),
+                    'state' => $state, 'sm' => $sm, 'rollState' => $rollState, 'askCube' => $askCube,
+                    'level' => (int) ($room->bot_level ?? 10), 'uid' => $room->p1_user_id,
+                ];
+            });
+            if ($snap === null) {
+                break;
+            }
+
+            // FAZ B — KİLİTSİZ motor kararı.
+            // KÜP (gnubg): zar ATMADAN önce bot katlamayı düşünür. Kurallar cubeAvailability'de
+            // (sıra/açılış/sahiplik/64/ölü-küp/Crawford/1-puan). gnubg 'double' derse teklif et,
+            // sıra insana geçmeden DUR -> insan take/drop yanıtı bekle (frontend cubePending UI).
+            $cubeDecision = 'no-double';
+            if ($snap['askCube']) {
+                try {
+                    $cubeDecision = $bot->chooseCube($snap['state'], $snap['sm'], 'offer', $snap['level'], $snap['uid']);
+                } catch (\Throwable $e) {
                     $cubeDecision = 'no-double';
-                    try {
-                        $cubeDecision = $bot->chooseCube($state, $sm, 'offer', (int) ($room->bot_level ?? 10), $room->p1_user_id);
-                    } catch (\Throwable $e) {
-                        $cubeDecision = 'no-double';
-                    }
-                    if ($cubeDecision === 'double') {
-                        $sm['cube']['pending'] = 'black';
-                        $room->server_match = $sm;
-                        $this->recordAction($room, [
-                            'game_no' => (int) ($sm['gameNo'] ?? 1), 'seq' => (int) ($sm['turns'] ?? 0), 'ord' => -3,
-                            'player' => 'black', 'kind' => 'double', 'pos' => $state,
-                            'cube_value' => (int) $this->cubeOf($room)['value'], 'mctx' => $this->moveMctx($room),
-                        ]);
-                        $room->server_version = (int) $room->server_version + 1;
-                        // SAAT: bot küp teklif etti -> take/drop karar sırası (ve saat) insana geçsin.
-                        $this->driveAuthoritativeClock($room, 'p2', microtime(true));
-                        $this->graceHumanAfterBot($room); // reveal süresini insana yazma
-                        $room->save();
-                        $turns[] = [
-                            'rollState' => $state, // zar YOK -> applyBotTurn hamle reconstruct etmez
-                            'dice' => [],
-                            'steps' => [],
-                            'state' => $state,     // tahta değişmedi
-                            'version' => (int) $room->server_version,
-                            'match' => $room->server_match, // pending=black -> frontend cubePending gösterir
-                            'winner' => null,
-                            'match_done' => false,
-                            'cubeOffer' => true,
-                        ];
-                        break; // insanın take/drop yanıtını bekle
-                    }
+                }
+            }
+            // gnubg ile tam-tur seç (boş = pas/dance). Karar üretilemezse fırlatır (BotUnavailable ->
+            // çağıran 'unavailable'; zar atılmadığı için durum aynen kalır, nudge aynı zarla tekrar dener).
+            $steps = $cubeDecision === 'double'
+                ? []
+                : $bot->chooseSteps($snap['rollState'], $snap['sm'], $snap['level'], $snap['uid']);
+
+            // FAZ C — kısa kilit: görüntü hâlâ güncelse uygula.
+            $out = DB::transaction(function () use ($code, $dice, $validator, $snap, $cubeDecision, $steps) {
+                $room = Room::where('code', $code)->lockForUpdate()->first();
+                if (! $room || ! $room->bot) {
+                    return ['stop' => true];
+                }
+                if (! hash_equals($snap['key'], $this->botDecisionKey($room))) {
+                    return ['stale' => true]; // karar bayat (pes/süre/başka sürüş) -> UYGULAMA
+                }
+                $state = $snap['state'];
+                $sm = $snap['sm'];
+
+                if ($cubeDecision === 'double') {
+                    $sm['cube']['pending'] = 'black';
+                    $room->server_match = $sm;
+                    $this->recordAction($room, [
+                        'game_no' => (int) ($sm['gameNo'] ?? 1), 'seq' => (int) ($sm['turns'] ?? 0), 'ord' => -3,
+                        'player' => 'black', 'kind' => 'double', 'pos' => $state,
+                        'cube_value' => (int) $this->cubeOf($room)['value'], 'mctx' => $this->moveMctx($room),
+                    ]);
+                    $room->server_version = (int) $room->server_version + 1;
+                    // SAAT: bot küp teklif etti -> take/drop karar sırası (ve saat) insana geçsin.
+                    $this->driveAuthoritativeClock($room, 'p2', microtime(true));
+                    $this->graceHumanAfterBot($room); // reveal süresini insana yazma
+                    $room->save();
+
+                    return ['stop' => true, 'turn' => [
+                        'rollState' => $state, // zar YOK -> applyBotTurn hamle reconstruct etmez
+                        'dice' => [],
+                        'steps' => [],
+                        'state' => $state,     // tahta değişmedi
+                        'version' => (int) $room->server_version,
+                        'match' => $room->server_match, // pending=black -> frontend cubePending gösterir
+                        'winner' => null,
+                        'match_done' => false,
+                        'cubeOffer' => true,
+                    ]]; // insanın take/drop yanıtını bekle
                 }
 
-                // Zar yoksa bot zar atar (sunucu-otoriter; açılış zaten dolu gelir).
+                // Zar yoksa bot zar atar (sunucu-otoriter; açılış zaten dolu gelir). Görüntü anahtarı
+                // (seed+index+state) değişmediği için atılan zar faz A önizlemesiyle AYNI olmalı.
                 if (empty($state['dice'])) {
                     $this->botRoll($room, $dice);
                     $state = $room->server_state;
+                    if (($state['dice'] ?? null) !== ($snap['rollState']['dice'] ?? null)) {
+                        throw new BotUnavailableException('bot-dice-mismatch'); // olmamalı; rollback
+                    }
                 }
                 $rollState = $state; // istemci reconstruct'ı için: bot dice DOLU tur-başı tahtası
-
-                // gnubg ile tam-tur seç (boş = pas/dance). Karar üretilemezse fırlatır -> rollback.
-                $level = (int) ($room->bot_level ?? 10);
-                $steps = $bot->chooseSteps($state, $sm, $level, $room->p1_user_id);
 
                 // Botun seçimini de validator DOĞRULAR (bot bile "istemci" gibi denetlenir).
                 $result = $validator->validate($state, array_values($steps));
@@ -5499,7 +5577,7 @@ class RoomController extends Controller
                 $this->graceHumanAfterBot($room); // reveal süresini insana yazma (mobil "sürem azaldı" fix)
                 $room->save();
 
-                $turns[] = [
+                return ['turn' => [
                     'rollState' => $rollState,
                     'dice' => array_values(array_slice($rollState['dice'] ?? [], 0, 2)),
                     'steps' => array_values($steps),
@@ -5508,19 +5586,48 @@ class RoomController extends Controller
                     'match' => $room->server_match,
                     'winner' => $winner,
                     'match_done' => $matchDone,
-                ];
+                ]];
+            });
 
-                $room->refresh();
-                // Döngü tekrar: sıra genelde insana döndü -> üstte durur. Bir sonraki oyun açılışı
-                // (applyGameResult -> opened=false, turn=white) insanın roll'una kalır.
+            if (! empty($out['stale'])) {
+                // ponytail: bayat karar en fazla 2 kez yeniden hesaplanır; sürekli değişen oda = başka
+                // bir sürücü/aksiyon aktif -> bu sürüş bırakır (eski kilitli akışta da bekleyip sırayı
+                // insanda bulup [] dönerdi). İnsan/nudge sonraki çağrıda yeniden dener.
+                if (++$staleRetries > 2) {
+                    break;
+                }
+
+                continue;
             }
+            if (isset($out['turn'])) {
+                $turns[] = $out['turn'];
+            }
+            if (! empty($out['stop'])) {
+                break;
+            }
+            // Döngü tekrar: sıra genelde insana döndü -> faz A'da durur. Bir sonraki oyun açılışı
+            // (applyGameResult -> opened=false, turn=white) insanın roll'una kalır.
+        }
 
-            return $turns;
-        });
+        return $turns;
     }
 
-    /** Bot için sunucu-otoriter zar at (roll() otoriter dalının bot eşi; açılış DEĞİL). */
-    private function botRoll(Room $room, FairDiceService $dice): void
+    /**
+     * Bot kararının dayandığı oda görüntüsünün anahtarı (faz A ↔ faz C karşılaştırması). Tahta/maç/
+     * versiyon/zar tohumu-indeksi/seviye değiştiyse kilitsiz hesaplanan karar bayattır. Saat (clock)
+     * ve live BİLİNÇLİ dışarıda: poll'lar onları yazar ama karar onlara bağlı değil.
+     */
+    private function botDecisionKey(Room $room): string
+    {
+        return hash('sha256', (string) json_encode([
+            (int) $room->server_version, $room->server_state, $room->server_match,
+            (int) $room->dice_roll_index, (string) $room->dice_seed, (string) $room->dice_client_seed,
+            (int) ($room->bot_level ?? 10), $room->p1_user_id, (bool) $room->bot,
+        ]));
+    }
+
+    /** Botun sıradaki zarı (deterministik seed+index; ATMAZ). Seed yoksa üretir (çağıran kaydeder). */
+    private function nextBotDice(Room $room, FairDiceService $dice): array
     {
         if (empty($room->dice_seed)) {
             $room->dice_seed = $dice->newSeed();
@@ -5529,10 +5636,17 @@ class RoomController extends Controller
             $room->dice_roll_index = 0;
             $room->dice_rolls = [];
         }
+        [$d1, $d2] = $dice->roll($room->dice_seed, (string) $room->dice_client_seed, (int) $room->dice_roll_index);
+
+        return $d1 === $d2 ? [$d1, $d1, $d1, $d1] : [$d1, $d2];
+    }
+
+    /** Bot için sunucu-otoriter zar at (roll() otoriter dalının bot eşi; açılış DEĞİL). */
+    private function botRoll(Room $room, FairDiceService $dice): void
+    {
+        $roll = $this->nextBotDice($room, $dice);
         $state = is_array($room->server_state) ? $room->server_state : Backgammon::initialState();
         $index = (int) $room->dice_roll_index;
-        [$d1, $d2] = $dice->roll($room->dice_seed, (string) $room->dice_client_seed, $index);
-        $roll = $d1 === $d2 ? [$d1, $d1, $d1, $d1] : [$d1, $d2];
         $state['dice'] = $roll;
         $state['diceUsed'] = array_fill(0, count($roll), false);
 

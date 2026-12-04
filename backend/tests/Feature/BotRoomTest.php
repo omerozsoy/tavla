@@ -11,6 +11,7 @@ use App\Services\MatchClock;
 use App\Support\Backgammon;
 use App\Support\MatchBackstop;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -108,10 +109,16 @@ class BotRoomTest extends TestCase
 
             public bool $throw = false;
 
+            /** @var (\Closure(array): void)|null motor çağrısı anında çalışır (kilit/bayatlık testleri) */
+            public ?\Closure $hook = null;
+
             public function __construct() {} // gnubg/validator bağımlılığı yok (sahte)
 
             public function chooseSteps(array $state, array $sm, int $level, ?int $humanUserId = null): array
             {
+                if ($this->hook) {
+                    ($this->hook)($state);
+                }
                 if ($this->throw) {
                     throw new BotUnavailableException('test-unavailable');
                 }
@@ -662,5 +669,126 @@ class BotRoomTest extends TestCase
         $res->assertJsonPath('bot_status', 'played');
         $res->assertJsonPath('state.turn', 'white');       // güncel durum: bot oynadı, sıra insana
         $res->assertJsonPath('bot.0.state.turn', 'white');
+    }
+
+    // ---- MOTOR KİLİT DIŞINDA (L12 ~7sn analiz oda kilidini tutup 1205 Lock wait timeout yaratıyordu) ----
+
+    public function test_bot_engine_runs_outside_room_lock(): void
+    {
+        $base = DB::transactionLevel(); // RefreshDatabase'in kendi tx'i (sıfır olmayabilir)
+        $engineLevel = null;
+        $validatorLevel = null;
+        $bot = $this->fakeBot([['from' => 0, 'to' => 3, 'die' => 3]]);
+        $bot->hook = function () use (&$engineLevel) {
+            $engineLevel = DB::transactionLevel();
+        };
+        config()->set('validator.url', 'http://validator.test');
+        Http::fake(['validator.test/validate' => function () use (&$validatorLevel) {
+            $validatorLevel = DB::transactionLevel();
+
+            return Http::response(['valid' => true, 'state' => $this->turnState('white')]);
+        }]);
+        $this->botRoom('black', [3, 1]);
+
+        $this->postJson('/api/rooms/BOTAA/bot', ['token' => 'human-tok'])->assertOk()
+            ->assertJsonPath('bot_status', 'played')
+            ->assertJsonPath('bot.0.state.turn', 'white');
+
+        $this->assertSame($base, $engineLevel, 'motor çağrısı açık transaction/oda kilidi içinde olmamalı');
+        $this->assertSame($base + 1, $validatorLevel, 'uygulama yine kilitli tx içinde (ölçüm ayırt ediyor)');
+    }
+
+    public function test_stale_bot_decision_is_not_applied_after_resign(): void
+    {
+        $validatorCalls = 0;
+        $bot = $this->fakeBot([['from' => 0, 'to' => 3, 'die' => 3]]);
+        // Motor düşünürken insan pes etti (maç bitti) -> bayat karar UYGULANMAMALI.
+        $bot->hook = function () {
+            $room = Room::where('code', 'BOTAA')->first();
+            $sm = $room->server_match;
+            $sm['done'] = true;
+            $sm['winner'] = 'black';
+            $room->server_match = $sm;
+            $room->server_version = (int) $room->server_version + 1;
+            $room->save();
+        };
+        config()->set('validator.url', 'http://validator.test');
+        Http::fake(['validator.test/validate' => function () use (&$validatorCalls) {
+            $validatorCalls++;
+
+            return Http::response(['valid' => true, 'state' => $this->turnState('white')]);
+        }]);
+        $this->botRoom('black', [3, 1]);
+
+        $res = $this->postJson('/api/rooms/BOTAA/bot', ['token' => 'human-tok'])->assertOk();
+        $this->assertSame([], $res->json('bot'));
+        $this->assertSame(0, $validatorCalls);
+
+        $room = Room::where('code', 'BOTAA')->first();
+        $this->assertSame('black', $room->server_state['turn']);      // bot hamlesi uygulanmadı
+        $this->assertSame(1, (int) $room->server_match['turns']);
+        $this->assertSame(6, (int) $room->server_version);            // yalnız "pes" bump'ı
+    }
+
+    public function test_stale_bot_decision_is_recomputed_and_dice_rolled_once(): void
+    {
+        $calls = 0;
+        $seenDice = [];
+        $bot = $this->fakeBot([['from' => 0, 'to' => 3, 'die' => 3]]);
+        // İlk motor çağrısı sırasında oda değişir (başka aksiyon) -> karar atılır, yeniden hesaplanır.
+        $bot->hook = function (array $state) use (&$calls, &$seenDice) {
+            $calls++;
+            $seenDice[] = $state['dice'];
+            if ($calls === 1) {
+                $room = Room::where('code', 'BOTAA')->first();
+                $room->server_version = (int) $room->server_version + 1;
+                $room->save();
+            }
+        };
+        config()->set('validator.url', 'http://validator.test');
+        Http::fake(['validator.test/validate' => Http::response(['valid' => true, 'state' => $this->turnState('white')])]);
+        $this->botRoom('black', []); // sıra botta, ZAR YOK -> bot zar atacak
+
+        $res = $this->postJson('/api/rooms/BOTAA/bot', ['token' => 'human-tok'])->assertOk();
+        $res->assertJsonPath('bot_status', 'played');
+        $this->assertCount(1, $res->json('bot'));
+        $this->assertSame(2, $calls);
+
+        $room = Room::where('code', 'BOTAA')->first();
+        $this->assertSame(1, (int) $room->dice_roll_index);           // zar TEK kez atıldı
+        $this->assertCount(1, $room->dice_rolls);
+        $this->assertSame($seenDice[0], $seenDice[1]);                // önizleme deterministik
+        $this->assertSame($room->dice_rolls[0]['dice'], $seenDice[1]); // motorun gördüğü = atılan zar
+        $this->assertSame($seenDice[1], $res->json('bot.0.rollState.dice'));
+        $this->assertSame('white', $room->server_state['turn']);
+    }
+
+    public function test_bot_cube_response_engine_runs_outside_lock_and_skips_stale(): void
+    {
+        $base = DB::transactionLevel();
+        $gnubgLevel = null;
+        config()->set('gnubg.url', 'http://gnubg.test');
+        // gnubg düşünürken insan pes eder -> teklif artık beklemiyor; botun 'drop'u uygulanmamalı.
+        Http::fake(['gnubg.test/analyze' => function () use (&$gnubgLevel) {
+            $gnubgLevel = DB::transactionLevel();
+            $room = Room::where('code', 'BOTCU')->first();
+            $sm = $room->server_match;
+            $sm['done'] = true;
+            $sm['cube']['pending'] = null;
+            $room->server_match = $sm;
+            $room->server_version = (int) $room->server_version + 1;
+            $room->save();
+
+            return Http::response(['cube' => ['proper' => 'Double, pass']]);
+        }]);
+        $this->cubeRoom('white');
+
+        $res = $this->command('BOTCU', 'human-tok', '/api/rooms/BOTCU/cube/offer')->assertOk();
+        $this->assertSame($base, $gnubgLevel, 'küp kararı oda kilidi dışında alınmalı');
+        $this->assertNull($res->json('bot_cube'));
+
+        $room = Room::where('code', 'BOTCU')->first();
+        $this->assertSame(0, (int) $room->server_match['score']['white']); // drop UYGULANMADI
+        $this->assertSame(1, (int) $room->server_match['cube']['value']);
     }
 }
