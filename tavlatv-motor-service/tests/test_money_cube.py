@@ -16,3 +16,14 @@ def test_money_cube_model():
     assert eq["doubleTake"] < eq["noDouble"], eq   # 60%: no double
     eq = c._money_cube_equities_cf(dict(win=0.85, gammon=0.0, bg=0.0, opp_gammon=0.0, opp_bg=0.0), 0, 0.68)
     assert eq["doubleTake"] > 1.0, eq              # 85%: pass
+
+
+def test_cube_model_matches_gnubg_0ply():
+    """gnubg 1.08 0-ply diceless /analyze (125898 g0, contact, centered cube 1):
+    (probs rounded to 3dp -> tol 5e-3; full-precision probe worst 5e-4) probs 0.800 0.046 0.001 - 0.200 0.017 0.000 -> 3pt 0-0: ND .927 DT 1.358; money (Jacoby): ND .904 DT 1.108."""
+    r = dict(win=0.800, gammon=0.046, bg=0.001, opp_gammon=0.017, opp_bg=0.0)
+    m = c._match_cube_equities(None, r, 3, 3, 1, 0, 0.76)
+    assert abs(m["noDouble"] - 0.927) < 5e-3 and abs(m["doubleTake"] - 1.358) < 5e-3, m
+    if c._MONEY_JACOBY:
+        mo = c._money_cube_equities_cf(r, 0, 0.76)
+        assert abs(mo["noDouble"] - 0.904) < 5e-3 and abs(mo["doubleTake"] - 1.108) < 5e-3, mo

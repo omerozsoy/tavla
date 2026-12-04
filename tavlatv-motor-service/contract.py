@@ -71,16 +71,21 @@ def _played_to_own_steps(played_steps, turn):
     return [{"from": conv(s["from"]), "to": conv(s["to"])} for s in played_steps]
 
 
+# gnubg service money analysis runs with the Jacoby rule (verified: centered-cube ND matches only
+# with gammon price 0); set TAVLATV_MONEY_JACOBY=0 if the site's money games drop Jacoby.
+_MONEY_JACOBY = os.environ.get("TAVLATV_MONEY_JACOBY", "1") == "1"
+
+
 def _money_live(rW, rL, p, owner):
-    """gnubg eval.c MoneyLive (Janowski live cube, non-Jacoby). owner 0=center 1=mover -1=opp."""
+    """gnubg eval.c MoneyLive (Janowski live cube). owner 0=center 1=mover -1=opp."""
     if owner == 0:
         tp = (rL - 0.5) / (rW + rL + 0.5)
         cp = (rL + 1.0) / (rW + rL + 0.5)
         if p < tp:
-            return -rL + (-1.0 + rL) * p / tp
+            return -1.0 if _MONEY_JACOBY else -rL + (-1.0 + rL) * p / tp
         if p < cp:
             return -1.0 + 2.0 * (p - tp) / (cp - tp)
-        return 1.0 + (rW - 1.0) * (p - cp) / (1.0 - cp)
+        return 1.0 if _MONEY_JACOBY else 1.0 + (rW - 1.0) * (p - cp) / (1.0 - cp)
     if owner == 1:
         cp = (rL + 1.0) / (rW + rL + 0.5)
         if p < cp:
@@ -93,20 +98,26 @@ def _money_live(rW, rL, p, owner):
 
 
 def _cube_x(X, O):
-    """gnubg EvalEfficiency: contact 0.68; race 0.55 + 0.00125*pips(on roll), clamped [0.6, 0.7]."""
+    """gnubg EvalEfficiency (eval.c, i = ply>=2 ? 0 : 1; the recursive cubeful eval's leaves are
+    0-ply -> i=1): contact/crashed 0.76; race 0.60 + 0.0025*pips(on roll), clamped [0.6, 0.8].
+    Verified vs gnubg 0-ply cube equities (16 positions, 3/5/7pt) on the same probs.
+    ponytail: one-sided bearoff (gnubg 0.6) falls under the race formula (~0.6 at low pips)."""
     if X and O and max(X) + max(O) > 25:
-        return 0.68
+        return 0.76
     pips = sum(p * c for p, c in X.items())
-    return min(0.7, max(0.6, 0.55 + 0.00125 * pips))
+    return min(0.8, max(0.6, 0.60 + 0.0025 * pips))
 
 
 def _money_cubeful(m, owner, x):
     """gnubg Cl2CfMoney: dead*(1-x) + live*x, per-cube-unit money equity from probs dict m."""
     w = float(m["win"])
     g = float(m["gammon"]); b = float(m["bg"]); og = float(m["opp_gammon"]); ob = float(m["opp_bg"])
-    rW = 1.0 + (g + b) / w if w > 1e-7 else 1.0
-    rL = 1.0 + (og + ob) / (1.0 - w) if w < 1.0 - 1e-7 else 1.0
-    dead = w * rW - (1.0 - w) * rL
+    gp = 0.0 if (_MONEY_JACOBY and owner == 0) else 1.0   # gnubg arGammonPrice (Jacoby, centered)
+    dead = 2.0 * w - 1.0 + gp * (g - og + b - ob)          # gnubg Utility
+    if w <= 1e-7 or w >= 1.0 - 1e-7:
+        return dead                                        # basically a dead cube
+    rW = 1.0 + (g + b) / w
+    rL = 1.0 + (og + ob) / (1.0 - w)
     return dead * (1.0 - x) + _money_live(rW, rL, w, owner) * x
 
 
@@ -158,7 +169,7 @@ _PROPER = {
 }
 
 
-def _match_cube_equities(xs, r, need_a, need_b, V):
+def _match_cube_equities(xs, r, need_a, need_b, V, owner=0, cube_x=None):
     """Three doubler-perspective EMG equities for MATCH play, from the engine's
     OWN cube machinery (x_mwc at V and 2V, plus the no-cube pass MWC).
 
@@ -175,8 +186,12 @@ def _match_cube_equities(xs, r, need_a, need_b, V):
     w, g, bg = r["win"], r["gammon"], r["bg"]
     og, obg = r["opp_gammon"], r["opp_bg"]
     flag = 1 if (need_a == 1 or need_b == 1) else 0
-    nd_mwc = xs._xa.x_mwc(w, g, bg, og, obg, need_a, need_b, V)
-    dt_mwc = xs._xa.x_mwc(w, g, bg, og, obg, need_a, need_b, 2 * V)
+    if cube_x is None:  # legacy dead-cube (cubeless) triple
+        nd_mwc = xs._xa.x_mwc(w, g, bg, og, obg, need_a, need_b, V)
+        dt_mwc = xs._xa.x_mwc(w, g, bg, og, obg, need_a, need_b, 2 * V)
+    else:  # gnubg Cl2CfMatch: live cube value kept in ND (dead ND undervalued -> fake missed doubles)
+        nd_mwc = _match_cubeful(r, need_a, need_b, V, owner, cube_x)
+        dt_mwc = _match_cubeful(r, need_a, need_b, 2 * V, -1, cube_x)
     mwc_win = met.mwc_need_exact(need_a - V, need_b, flag)
     mwc_lose = met.mwc_need_exact(need_a, need_b - V, flag)
     denom = mwc_win - mwc_lose
@@ -192,6 +207,71 @@ def _match_cube_equities(xs, r, need_a, need_b, V):
         "doubleTake": emg(dt_mwc),
         "doublePass": emg(mwc_win),  # == +1.0 by construction
     }
+
+
+def _ratios(r):
+    """gnubg gammon/bg ratios (win side, lose side)."""
+    w = float(r["win"])
+    if w > 0.0:
+        g0, b0 = (float(r["gammon"]) - float(r["bg"])) / w, float(r["bg"]) / w
+    else:
+        g0 = b0 = 0.0
+    if w < 1.0:
+        g1, b1 = (float(r["opp_gammon"]) - float(r["opp_bg"])) / (1.0 - w), float(r["opp_bg"]) / (1.0 - w)
+    else:
+        g1 = b1 = 0.0
+    return g0, b0, g1, b1
+
+
+def _mwin(M, na, nb, c, g, b):
+    return (1.0 - g - b) * M(na - c, nb) + g * M(na - 2 * c, nb) + b * M(na - 3 * c, nb)
+
+
+def _mlose(M, na, nb, c, g, b):
+    return (1.0 - g - b) * M(na, nb - c) + g * M(na, nb - 2 * c) + b * M(na, nb - 3 * c)
+
+
+def _cash_point(M, na, nb, c, rat):
+    """gnubg GetPoints: live cash point (doubler 'a' win prob) for a doubling c -> 2c; the taker
+    owns 2c and redoubles at its own (recursive) cash point; dead once 2c ends the match."""
+    g0, b0, g1, b1 = rat
+    passv = M(na - c, nb)
+    mw2 = _mwin(M, na, nb, 2 * c, g0, b0)
+    if na <= 2 * c or nb <= 2 * c:  # dead after take
+        ml2 = _mlose(M, na, nb, 2 * c, g1, b1)
+        d = mw2 - ml2
+        return min(1.0, max(0.0, (passv - ml2) / d)) if d > 1e-12 else 1.0
+    t = 1.0 - _cash_point(M, nb, na, 2 * c, (g1, b1, g0, b0))
+    lose2 = M(na, nb - 2 * c)
+    d = mw2 - lose2
+    return min(1.0, max(0.0, t + (passv - lose2) * (1.0 - t) / d)) if d > 1e-12 else 1.0
+
+
+def _match_cubeful(r, na, nb, c, owner, x):
+    """gnubg Cl2CfMatch{Centered,Owned,Unavailable}: MWC = dead*(1-x) + live*x. owner 0/1/-1."""
+    from met import mwc_need_exact
+    flag = 1 if (na == 1 or nb == 1) else 0
+
+    def M(a, b):
+        return mwc_need_exact(a, b, flag)
+
+    rat = _ratios(r)
+    g0, b0, g1, b1 = rat
+    p = float(r["win"])
+    dead = p * _mwin(M, na, nb, c, g0, b0) + (1.0 - p) * _mlose(M, na, nb, c, g1, b1)
+    pts = [(0.0, _mlose(M, na, nb, c, g1, b1))]
+    if owner != 1:   # opponent may (re)double: we pass at its cash point
+        pts.append((1.0 - _cash_point(M, nb, na, c, (g1, b1, g0, b0)), M(na, nb - c)))
+    if owner != -1:  # we may (re)double: opponent passes at our cash point
+        pts.append((_cash_point(M, na, nb, c, rat), M(na - c, nb)))
+    pts.append((1.0, _mwin(M, na, nb, c, g0, b0)))
+    pts.sort()
+    live = pts[-1][1]
+    for (p0, v0), (p1, v1) in zip(pts, pts[1:]):
+        if p <= p1:
+            live = v0 + (v1 - v0) * (p - p0) / (p1 - p0) if p1 > p0 else v1
+            break
+    return dead * (1.0 - x) + live * x
 
 
 def _money_cube_equities(cubeless, win):
@@ -676,7 +756,7 @@ def _review_cube(xs, pos_points, bar, off, decider, chosen, cube_val, cube_owner
         else:
             r = xs.analyze(X, O, cube_val, owner, match_len, sa, sb, crawford)
         if match_len > 0 and not crawford:
-            eq = _match_cube_equities(xs, r, match_len - sa, match_len - sb, cube_val)
+            eq = _match_cube_equities(xs, r, match_len - sa, match_len - sb, cube_val, owner, _cube_x(X, O))
         else:
             # money (and Crawford): gnubg Cl2CfMoney triple — was a threshold proxy (ND=0.5 fixed)
             # that blew money cube PR up (109077 white 362 vs gnubg 202).
