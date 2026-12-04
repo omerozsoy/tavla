@@ -349,7 +349,9 @@ def _cf_engine(match_len, sa, sb):
 
 _CUBE_RUST = os.environ.get("TAVLATV_CUBE_RUST", "1") == "1"
 # moves kept per roll inside the cube recursion: 1 = gnubg (0-ply best move), 8 = Python reference.
-_CUBE_SCREEN = int(os.environ.get("TAVLATV_CUBE_SCREEN", "1"))
+# XG A/B (5 matches, greedy checker search): 1 / 3 / 8 -> mean |PR-XG| .592 / .561 / .525, review
+# 10.5s / 11.7s / 14.1s (gnubg ~51s). vs gnubg 2-ply cubes 1 and 8 are equal (82/86 same action).
+_CUBE_SCREEN = int(os.environ.get("TAVLATV_CUBE_SCREEN", "8"))
 
 
 def _cubeful_rs():

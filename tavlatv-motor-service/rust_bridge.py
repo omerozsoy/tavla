@@ -21,7 +21,11 @@ Doğruluk (ship-öncesi fixture `test_bridge.py` ile çapalanır):
 """
 import os
 
-import tavlatv_rs
+# numpy (pulled in by the Python engine) starts OpenBLAS worker threads that busy-wait; under perf
+# they took ~55% of samples, competing with the Rust rayon search. Must be set before numpy loads.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+import tavlatv_rs  # noqa: E402
 import tavlatv_server as _srv
 import tavlatv_search as _search
 import engine as _eng
@@ -98,12 +102,10 @@ def _flat_key(nb):
 def _notation_map(board, dice):
     """flat52 -> notasyon. UCUZ ply-0 move-gen (fmt_move = canlı/PHP ile birebir).
     flat52 == fiziksel board olduğundan Rust sonucuyla doğrudan anahtarla eşleşir."""
-    out = {}
-    for _eq, _w, _g, _b, _og, _ob, nb, subs in _search.analyze(
-        board, "O", dice, ply=0, fast=True
-    ):
-        out[_flat_key(nb)] = _eng.fmt_move(subs, board, "O")
-    return out
+    # movegen only — the old route (_search.analyze ply 0) also ran a Python NN eval per move,
+    # ~5% of a whole review, just to read the subs back. Same legal set + same no-move entry.
+    legal = _eng.legal_moves(board, "O", dice) or [(board, [])]
+    return {_flat_key(nb): _eng.fmt_move(subs, board, "O") for nb, subs in legal}
 
 
 def _join(board, dice, rust):
