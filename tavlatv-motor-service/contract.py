@@ -100,10 +100,13 @@ def _money_live(rW, rL, p, owner):
 def _cube_x(X, O):
     """gnubg EvalEfficiency (eval.c, i = ply>=2 ? 0 : 1; the recursive cubeful eval's leaves are
     0-ply -> i=1): contact/crashed 0.76; race 0.60 + 0.0025*pips(on roll), clamped [0.6, 0.8].
-    Verified vs gnubg 0-ply cube equities (16 positions, 3/5/7pt) on the same probs.
-    ponytail: one-sided bearoff (gnubg 0.6) falls under the race formula (~0.6 at low pips)."""
+    Bearoff classes (both sides within the home board -> gnubg bearoff DBs, OS covers 6pt/15ch)
+    0.6. Verified vs gnubg 0-ply cube equities (25 positions, money + 3/5/7pt, incl. non-zero scores).
+    ponytail: CLASS_CRASHED uses the contact value (same 0.76 at i=1)."""
     if X and O and max(X) + max(O) > 25:
         return 0.76
+    if max(X, default=0) <= 6 and max(O, default=0) <= 6:
+        return 0.6
     pips = sum(p * c for p, c in X.items())
     return min(0.8, max(0.6, 0.60 + 0.0025 * pips))
 
@@ -238,7 +241,11 @@ def _cash_point(M, na, nb, c, rat):
     passv = M(na - c, nb)
     mw2 = _mwin(M, na, nb, 2 * c, g0, b0)
     if na <= 2 * c or nb <= 2 * c:  # dead after take
-        ml2 = _mlose(M, na, nb, 2 * c, g1, b1)
+        # GetCubePrimeValue: doubler near the end (away-1 < 2c), taker not -> the taker redoubles
+        # automatically, so the game is really played for 2*prime = 4c.
+        prime = 2 * c if (na - 1 < 2 * c and nb - 1 >= 2 * c) else c
+        mw2 = _mwin(M, na, nb, 2 * prime, g0, b0)
+        ml2 = _mlose(M, na, nb, 2 * prime, g1, b1)
         d = mw2 - ml2
         return min(1.0, max(0.0, (passv - ml2) / d)) if d > 1e-12 else 1.0
     t = 1.0 - _cash_point(M, nb, na, 2 * c, (g1, b1, g0, b0))
@@ -272,6 +279,92 @@ def _match_cubeful(r, na, nb, c, owner, x):
             live = v0 + (v1 - v0) * (p - p0) / (p1 - p0) if p1 > p0 else v1
             break
     return dead * (1.0 - x) + live * x
+
+
+_ROLLS21 = [(a, b) for a in range(1, 7) for b in range(a, 7)]
+
+
+def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
+    """gnubg-style RECURSIVE cubeful cube triple (doubler frame, same units as the Janowski-at-root
+    triples): every pre-roll node takes its own best cube action (max(ND, min(DT, DP))), leaves are
+    0-ply Cl2Cf (money Jacoby / match GetPoints). 109077 redouble: gnubg 2-ply ND -.520 DT -1.328;
+    root-Janowski -.542/-1.831; this -.549/-1.329. Needs the Rust leaf (tavlatv_rs) + engine movegen.
+    ponytail: deeper-node move screen = top 8 by 0-ply cubeless (gnubg movefilter-like), Python
+    recursion (~0.5s at ply 2); port into Rust search if checker decisions should go cubeful too."""
+    import engine as E
+    import tavlatv_rs
+    from rust_bridge import own_to_physical
+    from met import mwc_need_exact
+    opp = {"O": "X", "X": "O"}
+    match = match_len > 0
+    flag = 1 if match and (match_len - sa == 1 or match_len - sb == 1) else 0
+    xe = _engine()._xe
+
+    def probs(b, on):
+        v = tavlatv_rs._static_native("", b["X"], b["O"], b["barX"], b["barO"], b["offX"], b["offO"], on)
+        return dict(win=v[1], gammon=v[2], bg=v[3], opp_gammon=v[4], opp_bg=v[5]), v[0]
+
+    def leaf(b, on, cube, own, na, nb):
+        p, _ = probs(b, on)
+        rel = 0 if own is None else (1 if own == on else -1)
+        x = _cube_x(*xe.physical_to_own(b, on))
+        if match:
+            return _match_cubeful(p, na, nb, cube, rel, x)          # on's MWC
+        return cube * _money_cubeful(p, rel, x)                    # on's points
+
+    def neg(v):  # value for the other player
+        return 1.0 - v if match else -v
+
+    def V(b, on, k, cube, own, na, nb):
+        if k == 0 or b["offX"] == 15 or b["offO"] == 15:
+            return leaf(b, on, cube, own, na, nb)
+
+        def avg(c2, own2):
+            tot = 0.0
+            for d1, d2 in _ROLLS21:
+                w = 1 if d1 == d2 else 2
+                ms = E.legal_moves(b, on, [d1, d2])
+                if not ms:
+                    tot += w * neg(V(b, opp[on], k - 1, c2, own2, nb, na))
+                    continue
+                if k - 1 > 0 and len(ms) > 8:
+                    ms = sorted(ms, key=lambda m: probs(m[0], opp[on])[1])[:8]
+                tot += w * max(neg(V(m[0], opp[on], k - 1, c2, own2, nb, na)) for m in ms)
+            return tot / 36.0
+
+        nd = avg(cube, own)
+        can = own in (None, on) and not (match and (na <= cube or nb <= cube or flag and na + nb == 2))
+        if not can:
+            return nd
+        dp = mwc_need_exact(na - cube, nb, flag) if match else cube
+        return max(nd, min(avg(2 * cube, opp[on]), dp))
+
+    b = own_to_physical(X, O)          # on roll = 'O' (engine convention)
+    own = None if owner == 0 else ("O" if owner == 1 else "X")
+    na, nb = (match_len - sa, match_len - sb) if match else (0, 0)
+
+    def root(c2, own2):
+        tot = 0.0
+        for d1, d2 in _ROLLS21:
+            w = 1 if d1 == d2 else 2
+            ms = E.legal_moves(b, "O", [d1, d2])
+            if not ms:
+                tot += w * neg(V(b, "X", ply - 1, c2, own2, nb, na))
+                continue
+            if ply - 1 > 0 and len(ms) > 8:
+                ms = sorted(ms, key=lambda m: probs(m[0], "X")[1])[:8]
+            tot += w * max(neg(V(m[0], "X", ply - 1, c2, own2, nb, na)) for m in ms)
+        return tot / 36.0
+
+    nd, dt = root(cube_val, own), root(2 * cube_val, "X")
+    if not match:
+        return {"noDouble": nd / cube_val, "doubleTake": dt / cube_val, "doublePass": 1.0}
+    mw, ml = mwc_need_exact(na - cube_val, nb, flag), mwc_need_exact(na, nb - cube_val, flag)
+    den = mw - ml
+    if abs(den) < 1e-12:
+        return {"noDouble": 0.0, "doubleTake": 0.0, "doublePass": 0.0}
+    emg = lambda m: (2.0 * m - mw - ml) / den
+    return {"noDouble": emg(nd), "doubleTake": emg(dt), "doublePass": 1.0}
 
 
 def _money_cube_equities(cubeless, win):
@@ -589,6 +682,7 @@ _REVIEW_CUBE_MAX_SECONDS = 60.0
 _REVIEW_MF = (40, 0, 0.0)
 
 
+_CUBE_RECURSIVE = os.environ.get("TAVLATV_CUBE_RECURSIVE", "1") == "1"  # gnubg-style recursive cubeful review
 _LIVE_MAX_PLY = int(os.environ.get("TAVLATV_LIVE_MAX_PLY", "3"))
 
 
@@ -757,7 +851,9 @@ def _review_cube(xs, pos_points, bar, off, decider, chosen, cube_val, cube_owner
                                 max_seconds=_REVIEW_CUBE_MAX_SECONDS)
         else:
             r = xs.analyze(X, O, cube_val, owner, match_len, sa, sb, crawford)
-        if match_len > 0 and not crawford:
+        if plies > 0 and _CUBE_RECURSIVE and hasattr(xs, "analyze_deep") and not (match_len > 0 and crawford):
+            eq = _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, plies)
+        elif match_len > 0 and not crawford:
             eq = _match_cube_equities(xs, r, match_len - sa, match_len - sb, cube_val, owner, _cube_x(X, O))
         else:
             # money (and Crawford): gnubg Cl2CfMoney triple — was a threshold proxy (ND=0.5 fixed)
