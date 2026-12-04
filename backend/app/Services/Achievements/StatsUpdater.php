@@ -2,6 +2,7 @@
 
 namespace App\Services\Achievements;
 
+use App\Models\MatchMove;
 use App\Models\MatchResult;
 use App\Models\User;
 use App\Models\UserStat;
@@ -27,7 +28,7 @@ final class StatsUpdater
     public function updateForMatch(User $user, MatchResult $mr, array $extra = [], bool $replay = false): MatchContext
     {
         $stat = UserStat::forUser($user->id);
-        $ctx = new MatchContext();
+        $ctx = new MatchContext;
         $won = (bool) $mr->won;
 
         // ---- Seriler (galibiyet/yenilgi) ----
@@ -90,21 +91,25 @@ final class StatsUpdater
 
         // ---- Log analizi: zar / yetenek / kup ----
         $skill = $this->analyzeLog($mr->log, $extra);
+        // Zar: SUNUCU-OTORİTER match_moves varsa oradan (ödül akışı client log'u null'lar ->
+        // eskiden zar başarıları hiç açılmıyordu). Yalnız zar; loss'suz log'u analyzeLog'a vermek
+        // hatasız-maç/kartal bayraklarını bedavaya açardı.
+        $dice = $this->serverDice($mr) ?? $skill;
+        $stat->total_doubles = (int) $stat->total_doubles + $dice['doubles'];
+        if ($dice['doubles'] >= (int) $this->thr('five_doubles', 5)) {
+            $ctx->set('flag_five_doubles');
+        }
+        if ($dice['saw_66']) {
+            $ctx->set('flag_first_66');
+        }
+        if ($dice['saw_22']) {
+            $ctx->set('flag_first_22');
+        }
         if ($skill['analyzed']) {
             $stat->analysis_count = (int) $stat->analysis_count + 1;
-            $stat->total_doubles = (int) $stat->total_doubles + $skill['doubles'];
             $stat->correct_cube_decisions = (int) $stat->correct_cube_decisions + $skill['correct_cubes'];
             $stat->best_move_streak = max((int) $stat->best_move_streak, $skill['best_streak']);
 
-            if ($skill['doubles'] >= (int) $this->thr('five_doubles', 5)) {
-                $ctx->set('flag_five_doubles');
-            }
-            if ($skill['saw_66']) {
-                $ctx->set('flag_first_66');
-            }
-            if ($skill['saw_22']) {
-                $ctx->set('flag_first_22');
-            }
             if ($skill['best_streak'] >= (int) $this->thr('bestmove_streak', 20)) {
                 $ctx->set('flag_bestmove20');
             }
@@ -209,6 +214,7 @@ final class StatsUpdater
             }
             $stat->meta = $meta;
             $stat->save();
+
             return $ctx;
         }
         $rank = User::where('rating', '>', (int) ($user->rating ?? 1500))->count() + 1;
@@ -257,11 +263,21 @@ final class StatsUpdater
     public function finalizeFlags(User $user, MatchContext $ctx): void
     {
         $rank = User::where('rating', '>', (int) ($user->rating ?? 1500))->count() + 1;
-        if ($rank <= 1000) { $ctx->set('flag_top_1000'); }
-        if ($rank <= 100) { $ctx->set('flag_top_100'); }
-        if ($rank <= 50) { $ctx->set('flag_top_50'); }
-        if ($rank <= 10) { $ctx->set('flag_top_10'); }
-        if ($rank <= 1) { $ctx->set('flag_top_1'); }
+        if ($rank <= 1000) {
+            $ctx->set('flag_top_1000');
+        }
+        if ($rank <= 100) {
+            $ctx->set('flag_top_100');
+        }
+        if ($rank <= 50) {
+            $ctx->set('flag_top_50');
+        }
+        if ($rank <= 10) {
+            $ctx->set('flag_top_10');
+        }
+        if ($rank <= 1) {
+            $ctx->set('flag_top_1');
+        }
 
         // Ayni rakibe karsi nihai sayimlar: en cok yenilen/karsilasilan. (yapay zeka HARIC)
         $agg = MatchResult::where('user_id', $user->id)
@@ -270,8 +286,12 @@ final class StatsUpdater
             ->selectRaw('opponent_name, count(*) meets, sum(case when won then 1 else 0 end) beats')
             ->groupBy('opponent_name')->get();
         foreach ($agg as $r) {
-            if ((int) $r->beats >= (int) $this->thr('nemesis_beats', 10)) { $ctx->set('flag_nemesis'); }
-            if ((int) $r->meets >= (int) $this->thr('neighbor_meets', 20)) { $ctx->set('flag_neighbor'); }
+            if ((int) $r->beats >= (int) $this->thr('nemesis_beats', 10)) {
+                $ctx->set('flag_nemesis');
+            }
+            if ((int) $r->meets >= (int) $this->thr('neighbor_meets', 20)) {
+                $ctx->set('flag_neighbor');
+            }
         }
     }
 
@@ -302,6 +322,30 @@ final class StatsUpdater
      * match_results.log JSON'unu tek geciste ayristir: zar/yetenek/kup sinyalleri.
      * Cube kararlari decision_analyses'e YAZILMADIGI icin burada raw log kullanilir.
      */
+    /** Oyuncunun kendi attığı zarlar (match_moves, kind=move). match_moves/renk yoksa null. */
+    private function serverDice(MatchResult $mr): ?array
+    {
+        if (empty($mr->room_code) || ! MatchMove::existsForRoom($mr->room_code)) {
+            return null;
+        }
+        $color = $mr->analysisHc();
+        if ($color !== 'white' && $color !== 'black') {
+            return null;
+        }
+        $out = ['doubles' => 0, 'saw_66' => false, 'saw_22' => false];
+        foreach (MatchMove::buildLog($mr->room_code) as $e) {
+            $d = $e['dice'] ?? null;
+            if (($e['player'] ?? null) !== $color || ! is_array($d) || count($d) < 2 || (int) $d[0] !== (int) $d[1]) {
+                continue;
+            }
+            $out['doubles']++;
+            $out['saw_66'] = $out['saw_66'] || (int) $d[0] === 6;
+            $out['saw_22'] = $out['saw_22'] || (int) $d[0] === 2;
+        }
+
+        return $out;
+    }
+
     private function analyzeLog(?string $raw, array $extra): array
     {
         $out = [
@@ -361,6 +405,7 @@ final class StatsUpdater
                         }
                     }
                 }
+
                 continue;
             }
 
@@ -392,6 +437,7 @@ final class StatsUpdater
                 $streak = 0;
             }
         }
+
         return $out;
     }
 }

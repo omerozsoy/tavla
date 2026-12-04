@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\MatchMove;
 use App\Models\MatchResult;
 use App\Models\Room;
 use App\Models\User;
@@ -33,6 +34,7 @@ class AchievementTest extends TestCase
         if ($attrs) {
             $u->forceFill($attrs)->save();
         }
+
         return $u;
     }
 
@@ -47,6 +49,7 @@ class AchievementTest extends TestCase
             $mr->created_at = now()->subDays($daysAgo);
             $mr->saveQuietly();
         }
+
         return $mr;
     }
 
@@ -96,7 +99,7 @@ class AchievementTest extends TestCase
     public function test_event_unlock_via_context(): void
     {
         $u = $this->makeUser('e');
-        $ctx = (new MatchContext())->set('flag_first_66')->set('flag_win_high_luck');
+        $ctx = (new MatchContext)->set('flag_first_66')->set('flag_win_high_luck');
 
         $new = app(AchievementService::class)->evaluate($u, $ctx);
         $slugs = array_column($new, 'slug');
@@ -142,6 +145,33 @@ class AchievementTest extends TestCase
         $this->assertTrue(UserAchievement::where('user_id', $u->id)->where('achievement_slug', 'wins_1')->exists());
         // Sayac satiri kuruldu (seri = 1)
         $this->assertSame(1, (int) UserStat::forUser($u->id)->best_win_streak);
+    }
+
+    // Zar başarıları sunucu match_moves'tan (ödül akışı client log'u siler): yalnız KENDİ zarı sayılır.
+    public function test_dice_achievements_from_server_match_moves(): void
+    {
+        $u = $this->makeUser('dz');
+        $opp = $this->makeUser('dz-opp');
+        $room = Room::create([
+            'code' => 'ACHD1', 'p1_user_id' => $u->id, 'p1_token' => 'a1', 'p1_name' => $u->nickname,
+            'p2_user_id' => $opp->id, 'p2_token' => 'a2', 'p2_name' => $opp->nickname,
+            'status' => 'finished', 'mode' => 'ranked', 'authoritative' => true, 'target' => 1,
+            'server_match' => ['target' => 1, 'score' => ['white' => 1, 'black' => 0], 'done' => true, 'winner' => 'white'],
+        ]);
+        $seq = 0;
+        foreach ([['white', [6, 6]], ['white', [3, 1]], ['black', [2, 2]], ['black', [5, 5]]] as [$p, $d]) {
+            MatchMove::create(['room_id' => $room->id, 'room_code' => 'ACHD1', 'seq' => ++$seq,
+                'player' => $p, 'kind' => 'move', 'dice' => $d]);
+        }
+        Sanctum::actingAs($u);
+        $this->postJson('/api/rating/report', [
+            'won' => true, 'opponent_rating' => 1500, 'match_length' => 7, 'ranked' => true, 'room_code' => 'ACHD1',
+        ])->assertOk();
+
+        $this->assertSame(1, (int) UserStat::forUser($u->id)->total_doubles);
+        $has = fn ($s) => UserAchievement::where('user_id', $u->id)->where('achievement_slug', $s)->exists();
+        $this->assertTrue($has('dice_first_66'));
+        $this->assertFalse($has('dice_first_22')); // 2-2'yi rakip attı
     }
 
     // ==================== FEATURED ====================
