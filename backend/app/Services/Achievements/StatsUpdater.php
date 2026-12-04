@@ -67,9 +67,13 @@ final class StatsUpdater
         }
         $meta['last_coin'] = $bal;
 
-        // ---- Mars / katmerli mars (frontend payload — guvenilir kaynak) ----
-        $gammons = max(0, (int) ($extra['gammons'] ?? 0));
-        $backgammons = max(0, (int) ($extra['backgammons'] ?? 0));
+        // SUNUCU-OTORİTER match_moves (varsa): zar + mars + tahta olayları + küp alma. Ödül akışı
+        // client log/payload'u kullanmaz (AuthController rewardResult) -> bunlar yalnız buradan gelir.
+        $srv = $this->serverMoves($mr);
+
+        // ---- Mars / katmerli mars (sunucu end satırları; yoksa payload) ----
+        $gammons = $srv ? $srv['gammons'] : max(0, (int) ($extra['gammons'] ?? 0));
+        $backgammons = $srv ? $srv['backgammons'] : max(0, (int) ($extra['backgammons'] ?? 0));
         if ($gammons > 0) {
             $stat->total_gammons = (int) $stat->total_gammons + $gammons;
         }
@@ -78,7 +82,13 @@ final class StatsUpdater
             $ctx->set('flag_backgammon_win');
         }
 
-        // ---- Oyun-ici olay bayraklari (frontend bildirir; yoksa tetiklenmez) ----
+        // ---- Oyun-ici olay bayraklari (sunucu tahtası; yoksa payload) ----
+        foreach ($srv['flags'] ?? [] as $f) {
+            $ctx->set($f);
+        }
+        if ($won && ($srv['took_cube'] ?? false)) {
+            $ctx->set('flag_take_and_win');
+        }
         foreach ((array) ($extra['flags'] ?? []) as $f) {
             if ($f === 'prime6') {
                 $ctx->set('flag_prime6');
@@ -94,7 +104,7 @@ final class StatsUpdater
         // Zar: SUNUCU-OTORİTER match_moves varsa oradan (ödül akışı client log'u null'lar ->
         // eskiden zar başarıları hiç açılmıyordu). Yalnız zar; loss'suz log'u analyzeLog'a vermek
         // hatasız-maç/kartal bayraklarını bedavaya açardı.
-        $dice = $this->serverDice($mr) ?? $skill;
+        $dice = $srv ?? $skill;
         $stat->total_doubles = (int) $stat->total_doubles + $dice['doubles'];
         if ($dice['doubles'] >= (int) $this->thr('five_doubles', 5)) {
             $ctx->set('flag_five_doubles');
@@ -132,65 +142,15 @@ final class StatsUpdater
             }
         }
 
-        // ---- PR (hata orani) bazli beceri bayraklari ----
-        // SUNUCU-OTORİTER: rozetler gnubg_pr (review-based, DOĞRU) kullanır — istemci pr'ına GÜVENİLMEZ
-        // (kullanıcı direktifi). gnubg_pr yoksa (çok eski maç) son çare istemci pr. finalize'da ikisi de
-        // null (async) -> PR-rozetleri stored değerden (backfill) uygulanır.
+        // ---- PR / şans / kazanma-ihtimali bayrakları (ortak: applyAnalysis de kullanır) ----
         $pr = $mr->gnubg_pr !== null ? (float) $mr->gnubg_pr
             : ($mr->pr !== null ? (float) $mr->pr : null);
-        if ($pr !== null) {
-            if ($pr <= (float) $this->thr('cerrah_pr', 3.0)) {
-                $ctx->set('flag_low_pr');
-            }
-            if ($pr <= (float) $this->thr('elite_pr', 1.5)) {
-                $ctx->set('flag_elite_pr');
-            }
-            $stat->best_error_rate = $stat->best_error_rate === null
-                ? $pr : min((float) $stat->best_error_rate, $pr);
-            if ($won && $pr <= (float) $this->thr('perfect_pr', 2.0)
-                && (int) ($mr->match_length ?? 0) >= (int) $this->thr('perfect_min_length', 5)) {
-                $ctx->set('flag_perfect_game');
-            }
-        }
-
-        // ---- Sans (luck) bazli bayraklar ----
-        // Tek yetkili kaynak = gnubg luck_emg (equity, eski istemci `luck` ile ayni olcek:
-        // abs-avg ~0.9, aralik ~[-7,+9] -> esikler aynen gecerli). Async geldiginden finalize'da
-        // null olabilir; stored degerden (backfill / sonraki degerlendirme) okununca uygulanir.
-        $luck = $mr->luck_emg !== null ? (float) $mr->luck_emg : null;
-        if ($won && $luck !== null) {
-            if ($luck <= (float) $this->thr('low_luck', -6.0)) {
-                $ctx->set('flag_win_low_luck');
-            }
-            if ($luck <= (float) $this->thr('destiny_luck', -14.0)) {
-                $ctx->set('flag_destiny');
-            }
-            if ($luck >= (float) $this->thr('high_luck', 8.0)) {
-                $ctx->set('flag_win_high_luck');
-            }
-        }
-
-        // ---- Kazanma-ihtimali donusu (payload > log fallback) ----
         $minWp = $skill['min_wp'];
         if (isset($extra['min_win_prob']) && is_numeric($extra['min_win_prob'])) {
             $p = (float) $extra['min_win_prob'];
             $minWp = $minWp === null ? $p : min($minWp, $p);
         }
-        if ($won && $minWp !== null) {
-            if ($minWp <= (float) $this->thr('anka_wp', 2.0)) {
-                $ctx->set('flag_anka');
-            }
-            if ($minWp <= (float) $this->thr('improbable_wp', 5.0)) {
-                $ctx->set('flag_improbable');
-            }
-            if ($minWp <= (float) $this->thr('howcome_wp', 15.0)) {
-                $ctx->set('flag_howcome');
-            }
-            // Eve Donus: dusuk kazanma ihtimalinden maci cevirdi (min WP payload/log'dan).
-            if ($minWp <= (float) $this->thr('comeback_wp', 20.0)) {
-                $ctx->set('flag_comeback');
-            }
-        }
+        $this->outcomeFlags($ctx, $stat, $mr, $won, $pr, $minWp);
 
         // ---- Rakip / rating bazli ----
         if ($won) {
@@ -318,12 +278,69 @@ final class StatsUpdater
         }
     }
 
+    /** PR / şans / min kazanma-ihtimali bayrakları + best_error_rate. */
+    private function outcomeFlags(MatchContext $ctx, UserStat $stat, MatchResult $mr, bool $won, ?float $pr, ?float $minWp): void
+    {
+        // ---- PR (hata orani) bazli beceri bayraklari ----
+        // SUNUCU-OTORİTER: rozetler gnubg_pr (review-based, DOĞRU) kullanır — istemci pr'ına GÜVENİLMEZ
+        // (kullanıcı direktifi). gnubg_pr yoksa (çok eski maç) son çare istemci pr. finalize'da ikisi de
+        // null (async) -> PR-rozetleri stored değerden (backfill) uygulanır.
+        if ($pr !== null) {
+            if ($pr <= (float) $this->thr('cerrah_pr', 3.0)) {
+                $ctx->set('flag_low_pr');
+            }
+            if ($pr <= (float) $this->thr('elite_pr', 1.5)) {
+                $ctx->set('flag_elite_pr');
+            }
+            $stat->best_error_rate = $stat->best_error_rate === null
+                ? $pr : min((float) $stat->best_error_rate, $pr);
+            if ($won && $pr <= (float) $this->thr('perfect_pr', 2.0)
+                && (int) ($mr->match_length ?? 0) >= (int) $this->thr('perfect_min_length', 5)) {
+                $ctx->set('flag_perfect_game');
+            }
+        }
+
+        // ---- Sans (luck) bazli bayraklar ----
+        // Tek yetkili kaynak = gnubg luck_emg (equity, eski istemci `luck` ile ayni olcek:
+        // abs-avg ~0.9, aralik ~[-7,+9] -> esikler aynen gecerli). Async geldiginden finalize'da
+        // null olabilir; stored degerden (backfill / sonraki degerlendirme) okununca uygulanir.
+        $luck = $mr->luck_emg !== null ? (float) $mr->luck_emg : null;
+        if ($won && $luck !== null) {
+            if ($luck <= (float) $this->thr('low_luck', -6.0)) {
+                $ctx->set('flag_win_low_luck');
+            }
+            if ($luck <= (float) $this->thr('destiny_luck', -14.0)) {
+                $ctx->set('flag_destiny');
+            }
+            if ($luck >= (float) $this->thr('high_luck', 8.0)) {
+                $ctx->set('flag_win_high_luck');
+            }
+        }
+
+        // ---- Kazanma-ihtimali donusu ----
+        if ($won && $minWp !== null) {
+            if ($minWp <= (float) $this->thr('anka_wp', 2.0)) {
+                $ctx->set('flag_anka');
+            }
+            if ($minWp <= (float) $this->thr('improbable_wp', 5.0)) {
+                $ctx->set('flag_improbable');
+            }
+            if ($minWp <= (float) $this->thr('howcome_wp', 15.0)) {
+                $ctx->set('flag_howcome');
+            }
+            // Eve Donus: dusuk kazanma ihtimalinden maci cevirdi (min WP payload/log'dan).
+            if ($minWp <= (float) $this->thr('comeback_wp', 20.0)) {
+                $ctx->set('flag_comeback');
+            }
+        }
+    }
+
     /**
-     * match_results.log JSON'unu tek geciste ayristir: zar/yetenek/kup sinyalleri.
-     * Cube kararlari decision_analyses'e YAZILMADIGI icin burada raw log kullanilir.
+     * SUNUCU-OTORİTER maç sinyalleri (match_moves) — oyuncunun KENDİ rengi için: çift zar, mars/katmerli
+     * (end: points/cube), 6'lı kapı + kapalı ev (hamle-öncesi tahtalar), küp alma. match_moves/renk yoksa null.
+     * Tahta: points[i] beyaz>0 siyah<0; beyaz evi 0..5, siyah evi 18..23.
      */
-    /** Oyuncunun kendi attığı zarlar (match_moves, kind=move). match_moves/renk yoksa null. */
-    private function serverDice(MatchResult $mr): ?array
+    private function serverMoves(MatchResult $mr): ?array
     {
         if (empty($mr->room_code) || ! MatchMove::existsForRoom($mr->room_code)) {
             return null;
@@ -332,20 +349,159 @@ final class StatsUpdater
         if ($color !== 'white' && $color !== 'black') {
             return null;
         }
-        $out = ['doubles' => 0, 'saw_66' => false, 'saw_22' => false];
-        foreach (MatchMove::buildLog($mr->room_code) as $e) {
-            $d = $e['dice'] ?? null;
-            if (($e['player'] ?? null) !== $color || ! is_array($d) || count($d) < 2 || (int) $d[0] !== (int) $d[1]) {
+        $sign = $color === 'white' ? 1 : -1;
+        $home = $color === 'white' ? [0, 5] : [18, 23];
+        $opp = $color === 'white' ? 'black' : 'white';
+        $out = ['doubles' => 0, 'saw_66' => false, 'saw_22' => false, 'gammons' => 0, 'backgammons' => 0,
+            'flags' => [], 'took_cube' => false];
+        foreach (MatchMove::orderedRows($mr->room_code) as $r) {
+            if ($r->kind === 'end') {
+                $mult = intdiv((int) $r->points, max(1, (int) $r->cube_value));
+                if ($r->winner === $color && $mult >= 2) {
+                    $out['gammons']++;
+                    $out['backgammons'] += $mult >= 3 ? 1 : 0;
+                }
+
                 continue;
             }
-            $out['doubles']++;
-            $out['saw_66'] = $out['saw_66'] || (int) $d[0] === 6;
-            $out['saw_22'] = $out['saw_22'] || (int) $d[0] === 2;
+            if ($r->kind === 'take' && $r->player === $color) {
+                $out['took_cube'] = true;
+            }
+            $pts = $r->pos['points'] ?? null;
+            if (is_array($pts) && count($pts) === 24) {
+                $run = 0;
+                foreach ($pts as $v) {
+                    $run = $v * $sign >= 2 ? $run + 1 : 0;
+                    if ($run >= 6) {
+                        $out['flags']['flag_prime6'] = true;
+                    }
+                }
+                $closed = true;
+                for ($i = $home[0]; $i <= $home[1]; $i++) {
+                    $closed = $closed && $pts[$i] * $sign >= 2;
+                }
+                if ($closed && (int) ($r->pos['bar'][$opp] ?? 0) > 0) {
+                    $out['flags']['flag_closeout'] = true;
+                }
+            }
+            $d = $r->dice;
+            if ($r->kind === 'move' && $r->player === $color && is_array($d) && count($d) >= 2 && (int) $d[0] === (int) $d[1]) {
+                $out['doubles']++;
+                $out['saw_66'] = $out['saw_66'] || (int) $d[0] === 6;
+                $out['saw_22'] = $out['saw_22'] || (int) $d[0] === 2;
+            }
         }
+        $out['flags'] = array_keys($out['flags']);
 
         return $out;
     }
 
+    /**
+     * ANALİZ-SONRASI (AnalyzeMatchPrJob) başarım sinyalleri: gnubg karar kayıpları + kazanma %'si + şans + PR.
+     * Rapor anında bunlar henüz yok (async) ve client log'a güvenilmez -> eskiden hiç açılmıyorlardı.
+     * Maç başına TEK kez (achievements_analyzed_at atomik claim; job retry/heal tekrar koşar). Yalnız puanlı maç.
+     * Dönüş: bayraklar (evaluate için) veya null (atlandı).
+     *
+     * @param  array{perDecision?:array}  $chk  AnalysisOrchestrator::checkerPr
+     * @param  array{perDecision?:array}  $cube  AnalysisOrchestrator::cubePr
+     */
+    public function applyAnalysis(MatchResult $mr, array $chk, array $cube, ?float $jobPr): ?MatchContext
+    {
+        if (! (bool) ($mr->rated ?? false)) {
+            return null;
+        }
+        $claimed = MatchResult::whereKey($mr->id)->whereNull('achievements_analyzed_at')
+            ->update(['achievements_analyzed_at' => now()]);
+        if ($claimed !== 1) {
+            return null;
+        }
+        $mr = MatchResult::find($mr->id) ?? $mr; // taze luck_emg / gnubg_pr
+        $stat = UserStat::forUser((int) $mr->user_id);
+        $ctx = new MatchContext;
+        $won = (bool) $mr->won;
+
+        // Checker: blunder / en-iyi-hamle serisi / min kazanma %'si (forced kararlar seriyi bozmaz).
+        $decisions = 0;
+        $blunders = 0;
+        $streak = 0;
+        $best = 0;
+        $minWp = null;
+        $wpAfter = []; // logIndex => winProb (zor take: take'ten sonraki ilk kendi hamlemdeki %)
+        foreach ($chk['perDecision'] ?? [] as $d) {
+            if (isset($d['winProb'])) {
+                $minWp = $minWp === null ? (float) $d['winProb'] : min($minWp, (float) $d['winProb']);
+                $wpAfter[(int) ($d['logIndex'] ?? -1)] = (float) $d['winProb'];
+            }
+            if (! empty($d['forced']) || empty($d['counts'])) {
+                continue;
+            }
+            $decisions++;
+            $loss = (float) ($d['loss'] ?? 0);
+            if (Cfg::severity($loss) === 'blunder') {
+                $blunders++;
+            }
+            $streak = $loss < 0.005 ? $streak + 1 : 0;
+            $best = max($best, $streak);
+        }
+        ksort($wpAfter);
+
+        $stat->analysis_count = (int) $stat->analysis_count + 1;
+        $stat->best_move_streak = max((int) $stat->best_move_streak, $best);
+        if ($best >= (int) $this->thr('bestmove_streak', 20)) {
+            $ctx->set('flag_bestmove20');
+        }
+        if ($decisions >= (int) $this->thr('clean_min_decisions', 12) && $blunders === 0) {
+            $stat->clean_matches = (int) $stat->clean_matches + 1;
+        }
+
+        // Küp: doğru = kayıp <= tolerans (yalnız anlamlı/counts kararlar; bariz olanlar sayılmaz).
+        $eqTol = (float) $this->thr('cube_correct_eqloss', 0.02);
+        foreach ($cube['perDecision'] ?? [] as $d) {
+            if (empty($d['counts']) || (float) ($d['loss'] ?? 1) > $eqTol) {
+                continue;
+            }
+            $stat->correct_cube_decisions = (int) $stat->correct_cube_decisions + 1;
+            if (($d['chosen'] ?? null) === 'double') {
+                $ctx->set('flag_correct_double');
+            }
+            if (($d['chosen'] ?? null) === 'take') {
+                $ctx->set('flag_correct_take');
+                foreach ($wpAfter as $li => $wp) {
+                    if ($li > (int) ($d['logIndex'] ?? PHP_INT_MAX)) {
+                        if ($wp <= (float) $this->thr('hard_take_wp', 30.0)) {
+                            $ctx->set('flag_hard_take');
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        // PR: gösterilen (Snowie) henüz yazılmamış olabilir -> bilinenlerin en iyisi (min).
+        $prs = array_filter([$mr->gnubg_pr !== null ? (float) $mr->gnubg_pr : null, $jobPr], fn ($v) => $v !== null);
+        $this->outcomeFlags($ctx, $stat, $mr, $won, $prs ? min($prs) : null, $minWp);
+
+        // Tavla Tanrısı: rapor-anı bayraklarını (david/katmerli) burada yeniden türet.
+        if ($won && (int) ($mr->opponent_rating ?? 0) - (int) ($mr->rating_before ?? 1500) >= (int) $this->thr('david_rating_gap', 300)) {
+            $ctx->set('flag_david');
+        }
+        if ($won && (($this->serverMoves($mr)['backgammons'] ?? 0) > 0)) {
+            $ctx->set('flag_backgammon_win');
+        }
+        $hardFlags = ['flag_anka', 'flag_win_low_luck', 'flag_david', 'flag_perfect_game', 'flag_bestmove20', 'flag_backgammon_win', 'flag_destiny'];
+        if (count(array_intersect($hardFlags, $ctx->activeFlags())) >= (int) $this->thr('god_conditions', 3)) {
+            $ctx->set('flag_tavla_god');
+        }
+
+        $stat->save();
+
+        return $ctx;
+    }
+
+    /**
+     * match_results.log JSON'unu tek geciste ayristir: zar/yetenek/kup sinyalleri.
+     * Cube kararlari decision_analyses'e YAZILMADIGI icin burada raw log kullanilir.
+     */
     private function analyzeLog(?string $raw, array $extra): array
     {
         $out = [

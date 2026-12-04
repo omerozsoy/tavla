@@ -43,7 +43,6 @@ class AnalysisOrchestrator
     // checker PR milyonlara/yüzlere şişmez. Cube kalkanının checker karşılığı (tüm writer'larda uygulanır).
     public const CHK_LOSS_MAX = 3.0;
 
-
     public function __construct(private GnuBgClient $gnubg) {}
 
     /**
@@ -169,6 +168,8 @@ class AnalysisOrchestrator
                 'playedEquity' => round((float) $bestEq - $lossVal, 4),
                 'legal' => $legal,
                 'forced' => $legal <= 1,
+                // Başarımlar (Anka/İmkansız/Eve Dönüş): en iyi aday sonrası hamle yapanın kazanma %'si.
+                'winProb' => isset($cand[0]['details']['probs'][0]) ? round((float) $cand[0]['details']['probs'][0] * 100, 2) : null,
             ];
         }
 
@@ -289,7 +290,7 @@ class AnalysisOrchestrator
                 $loss += $lossVal;
                 $decisions++;
             }
-            $per[] = ['chosen' => $chosen, 'loss' => round($lossVal, 4), 'counts' => $counts];
+            $per[] = ['chosen' => $chosen, 'loss' => round($lossVal, 4), 'counts' => $counts, 'logIndex' => $logIndex];
         }
 
         $strict = $decisions > 0 ? ($loss / $decisions) * 500 : null;

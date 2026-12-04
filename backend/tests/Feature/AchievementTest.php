@@ -174,6 +174,75 @@ class AchievementTest extends TestCase
         $this->assertFalse($has('dice_first_22')); // 2-2'yi rakip attı
     }
 
+    // Mars / 6'lı kapı / kapalı ev / küp-al-kazan: sunucu match_moves'tan (rapor anında).
+    public function test_board_and_gammon_achievements_from_server_match_moves(): void
+    {
+        $u = $this->makeUser('bd');
+        $opp = $this->makeUser('bd-opp');
+        $room = Room::create([
+            'code' => 'ACHB1', 'p1_user_id' => $u->id, 'p1_token' => 'a1', 'p1_name' => $u->nickname,
+            'p2_user_id' => $opp->id, 'p2_token' => 'a2', 'p2_name' => $opp->nickname,
+            'status' => 'finished', 'mode' => 'ranked', 'authoritative' => true, 'target' => 3,
+            'server_match' => ['target' => 3, 'score' => ['white' => 3, 'black' => 0], 'done' => true, 'winner' => 'white'],
+        ]);
+        // Beyaz (p1): 0..5 kapalı (6'lı kapı + kapalı ev), siyah barda.
+        $pts = array_fill(0, 24, 0);
+        for ($i = 0; $i < 6; $i++) {
+            $pts[$i] = 2;
+        }
+        $pts[20] = -5;
+        $pos = ['points' => $pts, 'bar' => ['white' => 0, 'black' => 1], 'off' => ['white' => 0, 'black' => 0]];
+        $mk = fn ($a) => MatchMove::create(array_merge(['room_id' => $room->id, 'room_code' => 'ACHB1'], $a));
+        $mk(['seq' => 1, 'player' => 'black', 'kind' => 'double', 'pos' => $pos]);
+        $mk(['seq' => 1, 'player' => 'white', 'kind' => 'take', 'pos' => $pos]);
+        $mk(['seq' => 2, 'player' => 'white', 'kind' => 'move', 'dice' => [3, 1], 'pos' => $pos]);
+        $mk(['seq' => 3, 'player' => 'white', 'kind' => 'end', 'winner' => 'white', 'points' => 4, 'cube_value' => 2]);
+        Sanctum::actingAs($u);
+        $this->postJson('/api/rating/report', [
+            'won' => true, 'opponent_rating' => 1500, 'match_length' => 3, 'ranked' => true, 'room_code' => 'ACHB1',
+        ])->assertOk();
+
+        $this->assertSame(1, (int) UserStat::forUser($u->id)->total_gammons);
+        $has = fn ($s) => UserAchievement::where('user_id', $u->id)->where('achievement_slug', $s)->exists();
+        foreach (['gammon_1', 'tavla_prime6', 'tavla_closeout', 'cube_take_win'] as $s) {
+            $this->assertTrue($has($s), $s);
+        }
+        $this->assertFalse($has('backgammon_1'));
+    }
+
+    // Analiz-sonrası (PR job): gnubg karar kayıpları/kazanma %/şans/PR -> rozetler; maç başına tek kez.
+    public function test_apply_analysis_unlocks_skill_cube_luck_and_is_idempotent(): void
+    {
+        $u = $this->makeUser('an');
+        $mr = $this->mr($u, true, 5);
+        $mr->forceFill(['rated' => true, 'luck_emg' => -7.0])->save();
+
+        $chk = ['perDecision' => []];
+        for ($i = 1; $i <= 20; $i++) {
+            $chk['perDecision'][] = ['loss' => 0.0, 'counts' => true, 'forced' => false, 'logIndex' => $i, 'winProb' => $i === 2 ? 1.5 : 60.0];
+        }
+        $cube = ['perDecision' => [['chosen' => 'take', 'loss' => 0.0, 'counts' => true, 'logIndex' => 1]]];
+
+        $updater = app(StatsUpdater::class);
+        $ctx = $updater->applyAnalysis($mr, $chk, $cube, 1.0);
+        foreach (['flag_bestmove20', 'flag_correct_take', 'flag_hard_take', 'flag_low_pr', 'flag_elite_pr',
+            'flag_perfect_game', 'flag_win_low_luck', 'flag_anka', 'flag_comeback', 'flag_tavla_god'] as $f) {
+            $this->assertTrue($ctx->has($f), $f);
+        }
+        $stat = UserStat::forUser($u->id);
+        $this->assertSame(1, (int) $stat->analysis_count);
+        $this->assertSame(1, (int) $stat->clean_matches);
+        $this->assertSame(1, (int) $stat->correct_cube_decisions);
+
+        $this->assertNull($updater->applyAnalysis($mr, $chk, $cube, 1.0)); // ikinci kez sayılmaz
+        $this->assertSame(1, (int) UserStat::forUser($u->id)->analysis_count);
+
+        $slugs = array_column(app(AchievementService::class)->evaluate($u->fresh(), $ctx), 'slug');
+        foreach (['analysis_1', 'clean_1', 'skill_kartal', 'cube_hard_take', 'skill_cerrah', 'hidden_anka', 'hidden_god'] as $s) {
+            $this->assertContains($s, $slugs);
+        }
+    }
+
     // ==================== FEATURED ====================
     public function test_featured_accepts_only_owned_max_three(): void
     {

@@ -6,6 +6,8 @@ use App\Exceptions\TransientAnalysisException;
 use App\Models\MatchMove;
 use App\Models\MatchResult;
 use App\Models\User;
+use App\Services\Achievements\AchievementService;
+use App\Services\Achievements\StatsUpdater;
 use App\Services\Analysis\AnalysisOrchestrator;
 use App\Services\CareerPrService;
 use App\Services\DiceStatisticsService;
@@ -416,6 +418,21 @@ class AnalyzeMatchPrJob implements ShouldQueue
             }
         } catch (\Throwable $e) {
             Log::warning('gnubg Hata Günlüğü re-gen hata', ['id' => $mr->id, 'err' => $e->getMessage()]);
+        }
+
+        // BAŞARIMLAR (analiz-sonrası): gnubg karar kayıpları/kazanma %'si/şans/PR rapor anında yok ve
+        // client log'a güvenilmez -> hatasız maç, kartal, küp, Cerrah, Anka, şans rozetleri BURADA açılır.
+        // Maç başına tek kez (applyAnalysis claim). Asla job'u bozmaz.
+        if ($totDec > 0) {
+            try {
+                $achCtx = app(StatsUpdater::class)->applyAnalysis($mr, $chk, $cube, (float) $overall);
+                $achUser = $achCtx ? User::find($mr->user_id) : null;
+                if ($achUser) {
+                    app(AchievementService::class)->evaluate($achUser, $achCtx);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('analiz-sonrasi basarim hata (yok sayildi)', ['id' => $mr->id, 'err' => $e->getMessage()]);
+            }
         }
 
         Log::info('gnubg PR shadow', [
