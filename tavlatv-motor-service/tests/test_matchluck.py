@@ -94,9 +94,10 @@ def test_per_player_split_is_real():
                     if nb is not None:
                         board = nb
 
-    # single-stream total from xs.match_luck
-    single = xs.match_luck(plies_stream, match_len=match_len)
-    single_total = single["total_equity_luck"]
+    # single-stream total through the SAME luck implementation the contract uses (Rust bridge
+    # luck when TAVLATV_USE_RUST, else tavlatv_server.luck == xs.match_luck's per-roll luck).
+    eng_luck = contract._engine().luck
+    single_total = sum(eng_luck(X, O, dice, match_len)["equity_luck"] for X, O, dice in plies_stream)
 
     assert abs(combined - single_total) < 1e-6, (
         f"conservation fail: p0({p0_emg})+p1({p1_emg})={combined} "

@@ -348,6 +348,8 @@ def _cf_engine(match_len, sa, sb):
 
 
 _CUBE_RUST = os.environ.get("TAVLATV_CUBE_RUST", "1") == "1"
+# moves kept per roll inside the cube recursion: 1 = gnubg (0-ply best move), 8 = Python reference.
+_CUBE_SCREEN = int(os.environ.get("TAVLATV_CUBE_SCREEN", "1"))
 
 
 def _cubeful_rs():
@@ -387,7 +389,7 @@ def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
         met = _met_flat(match_len, flag) if match else []
         args = (b["X"], b["O"], b["barX"], b["barO"], b["offX"], b["offO"], "O", ply, cube_val, own or "",
                 na, nb, met, match_len, _MONEY_JACOBY)
-        (nd, win), (dt, _w) = rs(*args, "nodouble"), rs(*args, "doubletake")
+        (nd, win), (dt, _w) = rs(*args, "nodouble", _CUBE_SCREEN), rs(*args, "doubletake", _CUBE_SCREEN)
     else:
         V, _neg, mwc = _cf_engine(match_len, sa, sb)
         nd = V.roll_avg(b, "O", ply, cube_val, own, na, nb)
@@ -729,8 +731,10 @@ _REVIEW_MF = (40, 0, 0.0)
 # Search BELOW the root candidates (gnubg per-level filters). "" = same as root (full width).
 # XG A/B, 5 matches / 10 players / 382 checker decisions: full width, inner 0,16,0.32 and 0,8,0.16
 # give mean |PR-XG| .520 / .520 (identical PRs) / .523, review time 457s / 187s / 105s.
+# 0,1,0.0 = gnubg EvaluatePositionFull (each roll's reply picked at 0-ply, only it searched deeper):
+# .525, played-best agree 351/382 (16: 350/382), 47s — gnubg's own review of the same matches ~10s/match.
 _REVIEW_MF_INNER = tuple(float(v) if "." in v else int(v)
-                         for v in os.environ.get("TAVLATV_REVIEW_MF_INNER", "0,16,0.32").split(",") if v) or None
+                         for v in os.environ.get("TAVLATV_REVIEW_MF_INNER", "0,1,0.0").split(",") if v) or None
 
 
 _CUBE_RECURSIVE = os.environ.get("TAVLATV_CUBE_RECURSIVE", "1") == "1"  # gnubg-style recursive cubeful review

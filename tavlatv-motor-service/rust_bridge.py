@@ -28,7 +28,7 @@ import engine as _eng
 
 # --- xs yüzeyinin contract'ın kullandığı parçalarını delege et ---------------
 analyze = _srv.analyze                 # statik küp/diceless eval (Python, bit-exact)
-luck = _srv.luck                       # şans (Python)
+_py_luck = _srv.luck                   # Python reference (luck below = Rust)
 
 
 def own_to_physical(X, O):
@@ -194,3 +194,29 @@ def analyze_moves_adaptive(X, O, dice, base_ply=3, esc_ply=4, top_gap=0.040,
         mf[0], mf[1], mf[2], _PARALLEL, float(max_seconds), _dummy_cb,
     )
     return _join(board, dice, rust)
+
+
+def luck(X, O, dice, match_len=0, score_a=0, score_b=0, cube_value=1):
+    """tavlatv_server.luck on the Rust search (same contract/fields): luck = best move with the
+    actual roll (0-ply) - 1-ply 36-roll average. Differences vs the Python reference: bit-exact
+    forward instead of numpy fast (~1e-4), and real borne-off counts (own_to_physical fix)."""
+    b = own_to_physical(X, O)
+    args = ("", b["X"], b["O"], b["barX"], b["barO"], b["offX"], b["offO"], "O")
+    eq_avg, win_avg, g_avg, bg_avg, og_avg, obg_avg = tavlatv_rs.analyze_position(
+        *args, 1, -1, -1, 0.0, 0.0, _dummy_cb)
+    moves = tavlatv_rs.analyze(*args, list(dice), 0, -1, -1, 0.0, False, _dummy_cb)
+    if not moves:  # a dance is NOT skipped: Rust returns the unchanged board (Python does the same)
+        return {"equity_luck": 0.0, "roll_equity": eq_avg, "avg_equity": eq_avg,
+                "mwc_luck": None, "rating": "neutral"}
+    eq_act, win_act, g_act, bg_act, og_act, obg_act = moves[0][1]
+    result = {"equity_luck": eq_act - eq_avg, "roll_equity": eq_act,
+              "avg_equity": eq_avg, "mwc_luck": None}
+    if match_len > 0:
+        na, nb = match_len - score_a, match_len - score_b
+        mwc_avg = _xa.x_mwc(win_avg, g_avg, bg_avg, og_avg, obg_avg, na, nb, cube_value)
+        mwc_act = _xa.x_mwc(win_act, g_act, bg_act, og_act, obg_act, na, nb, cube_value)
+        result.update(mwc_luck=mwc_act - mwc_avg, roll_mwc=mwc_act, avg_mwc=mwc_avg,
+                      rating=_srv.classify_luck(mwc_act - mwc_avg, joker=0.020, lucky=0.007))
+    else:
+        result["rating"] = _srv.classify_luck(eq_act - eq_avg)
+    return result
