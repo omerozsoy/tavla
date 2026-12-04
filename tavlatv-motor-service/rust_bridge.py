@@ -164,7 +164,7 @@ def analyze_deep(X, O, cube_value=1, cube_owner=0, match_len=0, score_a=0,
     }
 
 
-def analyze_moves(X, O, dice, ply=2, top_k=None, fast=True, mf=None):
+def analyze_moves(X, O, dice, ply=2, top_k=None, fast=True, mf=None, mf_inner=None):
     """tavlatv_server.analyze_moves'un drop-in'i — derin probs Rust'tan.
 
     Dönen her öğe: {move, equity, win, gammon, bg, opp_gammon, opp_bg} (en iyiden
@@ -175,7 +175,7 @@ def analyze_moves(X, O, dice, ply=2, top_k=None, fast=True, mf=None):
     rust = tavlatv_rs.analyze(
         "", board["X"], board["O"], board["barX"], board["barO"],
         board["offX"], board["offO"], "O", list(dice), int(ply),
-        mf[0], mf[1], mf[2], _PARALLEL, _dummy_cb,
+        mf[0], mf[1], mf[2], _PARALLEL, _dummy_cb, tuple(mf_inner) if mf_inner else None,
     )
     return _join(board, dice, rust)
 

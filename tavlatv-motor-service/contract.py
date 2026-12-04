@@ -387,19 +387,30 @@ def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
         met = _met_flat(match_len, flag) if match else []
         args = (b["X"], b["O"], b["barX"], b["barO"], b["offX"], b["offO"], "O", ply, cube_val, own or "",
                 na, nb, met, match_len, _MONEY_JACOBY)
-        nd, dt = rs(*args, "nodouble"), rs(*args, "doubletake")
+        (nd, win), (dt, _w) = rs(*args, "nodouble"), rs(*args, "doubletake")
     else:
         V, _neg, mwc = _cf_engine(match_len, sa, sb)
         nd = V.roll_avg(b, "O", ply, cube_val, own, na, nb)
         dt = V.roll_avg(b, "O", ply, 2 * cube_val, "X", na, nb)
+        win = None
     if not match:
-        return {"noDouble": nd / cube_val, "doubleTake": dt / cube_val, "doublePass": 1.0}
+        return {"noDouble": nd / cube_val, "doubleTake": dt / cube_val, "doublePass": 1.0, "win": win}
     mw, ml = mwc(na - cube_val, nb), mwc(na, nb - cube_val)
     den = mw - ml
     if abs(den) < 1e-12:
-        return {"noDouble": 0.0, "doubleTake": 0.0, "doublePass": 0.0}
+        return {"noDouble": 0.0, "doubleTake": 0.0, "doublePass": 0.0, "win": win}
     emg = lambda m: (2.0 * m - mw - ml) / den
-    return {"noDouble": emg(nd), "doubleTake": emg(dt), "doublePass": 1.0}
+    return {"noDouble": emg(nd), "doubleTake": emg(dt), "doublePass": 1.0, "win": win}
+
+
+def _cube_decision(eq):
+    """gnubg proper cube action from a (ND, DT, DP) triple (doubler frame)."""
+    nd, dt, dp = eq["noDouble"], eq["doubleTake"], eq["doublePass"]
+    if dp < dt and nd > dp:
+        return "too-good"
+    if min(dt, dp) > nd:
+        return "double-take" if dt <= dp else "double-pass"
+    return "no-double"
 
 
 def _money_cube_equities(cubeless, win):
@@ -715,6 +726,11 @@ _REVIEW_CUBE_MAX_SECONDS = 60.0
 # gnubg _reviewmatch: "set evaluation movefilter N 0 40 0 0" (accept top 40). The live bot's
 # narrow filter (0,16,0.32) drops the real best move in review (856327 #24: loss .249 vs .057).
 _REVIEW_MF = (40, 0, 0.0)
+# Search BELOW the root candidates (gnubg per-level filters). "" = same as root (full width).
+# XG A/B, 5 matches / 10 players / 382 checker decisions: full width, inner 0,16,0.32 and 0,8,0.16
+# give mean |PR-XG| .520 / .520 (identical PRs) / .523, review time 457s / 187s / 105s.
+_REVIEW_MF_INNER = tuple(float(v) if "." in v else int(v)
+                         for v in os.environ.get("TAVLATV_REVIEW_MF_INNER", "0,16,0.32").split(",") if v) or None
 
 
 _CUBE_RECURSIVE = os.environ.get("TAVLATV_CUBE_RECURSIVE", "1") == "1"  # gnubg-style recursive cubeful review
@@ -830,7 +846,7 @@ def _review_decision(xs, pos_points, bar, off, turn, dice, played_steps, match_l
     pos = {"points": pos_points, "bar": bar, "turn": turn}
     try:
         X, O = structured_to_own(pos)
-        kw = {"mf": _REVIEW_MF} if hasattr(xs, "analyze_deep") else {}  # Rust bridge only
+        kw = {"mf": _REVIEW_MF, "mf_inner": _REVIEW_MF_INNER} if hasattr(xs, "analyze_deep") else {}  # Rust only
         moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True, **kw)
         moves = _rank_moves(xs, moves, match_len, int(score.get(turn, 0)), int(score.get(opp, 0)), cube_val,
                             owner, _cube_x(X, O))
@@ -881,13 +897,18 @@ def _review_cube(xs, pos_points, bar, off, decider, chosen, cube_val, cube_owner
     try:
         X, O = structured_to_own({"points": pos_points, "bar": bar, "turn": mover})
         owner = _owner_code(cube_owner, mover)
-        if hasattr(xs, "analyze_deep"):  # offline review: no live deadline (truncation skews equities)
+        recursive = plies > 0 and _CUBE_RECURSIVE and hasattr(xs, "analyze_deep") and not (match_len > 0 and crawford)
+        eq = _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, plies) if recursive else None
+        win = eq.pop("win", None) if eq else None
+        if win is not None:   # Rust recursion also gave the cubeless win along its moves (no 2nd search)
+            r = {"win": win, "cube_decision": _cube_decision(eq)}
+        elif hasattr(xs, "analyze_deep"):  # offline review: no live deadline (truncation skews equities)
             r = xs.analyze_deep(X, O, cube_val, owner, match_len, sa, sb, crawford, ply=plies,
                                 max_seconds=_REVIEW_CUBE_MAX_SECONDS)
         else:
             r = xs.analyze(X, O, cube_val, owner, match_len, sa, sb, crawford)
-        if plies > 0 and _CUBE_RECURSIVE and hasattr(xs, "analyze_deep") and not (match_len > 0 and crawford):
-            eq = _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, plies)
+        if eq is not None:
+            pass
         elif match_len > 0 and not crawford:
             eq = _match_cube_equities(xs, r, match_len - sa, match_len - sb, cube_val, owner, _cube_x(X, O))
         else:
