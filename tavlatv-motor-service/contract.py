@@ -11,6 +11,7 @@ Coordinate reconciliation (the crux) — see _played_to_own_steps.
 Task 6: reviewmatch_response(mat_text, plies, progress_key) — the AUTHORITATIVE
 move-by-move PR log (consumed by PHP prFromReviewLog). See bottom of file.
 """
+import functools
 import os
 import re
 import time
@@ -284,21 +285,23 @@ def _match_cubeful(r, na, nb, c, owner, x):
 _ROLLS21 = [(a, b) for a in range(1, 7) for b in range(a, 7)]
 
 
-def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
-    """gnubg-style RECURSIVE cubeful cube triple (doubler frame, same units as the Janowski-at-root
-    triples): every pre-roll node takes its own best cube action (max(ND, min(DT, DP))), leaves are
-    0-ply Cl2Cf (money Jacoby / match GetPoints). 109077 redouble: gnubg 2-ply ND -.520 DT -1.328;
-    root-Janowski -.542/-1.831; this -.549/-1.329. Needs the Rust leaf (tavlatv_rs) + engine movegen.
+def _cf_engine(match_len, sa, sb):
+    """Recursive cubeful evaluator (gnubg EvaluatePositionCubeful-style), shared by cube and checker
+    review. Returns (V, neg, mwc): V(b, on, k, cube, own, na, nb) = value for `on` (pre-roll, physical
+    engine board) — match: on's MWC, money: on's points; every pre-roll node takes its best cube
+    action max(ND, min(DT, DP)); leaves are 0-ply Cl2Cf (money Jacoby / match GetPoints).
     ponytail: deeper-node move screen = top 8 by 0-ply cubeless (gnubg movefilter-like), Python
-    recursion (~0.5s at ply 2); port into Rust search if checker decisions should go cubeful too."""
+    recursion (~0.5s per 2-ply node); port into the Rust search if it must run live."""
     import engine as E
     import tavlatv_rs
-    from rust_bridge import own_to_physical
     from met import mwc_need_exact
     opp = {"O": "X", "X": "O"}
     match = match_len > 0
     flag = 1 if match and (match_len - sa == 1 or match_len - sb == 1) else 0
     xe = _engine()._xe
+
+    def mwc(a, b):
+        return mwc_need_exact(a, b, flag)
 
     def probs(b, on):
         v = tavlatv_rs._static_native("", b["X"], b["O"], b["barX"], b["barO"], b["offX"], b["offO"], on)
@@ -315,51 +318,83 @@ def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
     def neg(v):  # value for the other player
         return 1.0 - v if match else -v
 
-    def V(b, on, k, cube, own, na, nb):
-        if k == 0 or b["offX"] == 15 or b["offO"] == 15:
-            return leaf(b, on, cube, own, na, nb)
-
-        def avg(c2, own2):
-            tot = 0.0
-            for d1, d2 in _ROLLS21:
-                w = 1 if d1 == d2 else 2
-                ms = E.legal_moves(b, on, [d1, d2])
-                if not ms:
-                    tot += w * neg(V(b, opp[on], k - 1, c2, own2, nb, na))
-                    continue
-                if k - 1 > 0 and len(ms) > 8:
-                    ms = sorted(ms, key=lambda m: probs(m[0], opp[on])[1])[:8]
-                tot += w * max(neg(V(m[0], opp[on], k - 1, c2, own2, nb, na)) for m in ms)
-            return tot / 36.0
-
-        nd = avg(cube, own)
-        can = own in (None, on) and not (match and (na <= cube or nb <= cube or flag and na + nb == 2))
-        if not can:
-            return nd
-        dp = mwc_need_exact(na - cube, nb, flag) if match else cube
-        return max(nd, min(avg(2 * cube, opp[on]), dp))
-
-    b = own_to_physical(X, O)          # on roll = 'O' (engine convention)
-    own = None if owner == 0 else ("O" if owner == 1 else "X")
-    na, nb = (match_len - sa, match_len - sb) if match else (0, 0)
-
-    def root(c2, own2):
+    def roll_avg(b, on, k, c2, own2, na, nb):
+        """mean over the 21 rolls of on's best move, each reply node valued at k-1."""
         tot = 0.0
         for d1, d2 in _ROLLS21:
             w = 1 if d1 == d2 else 2
-            ms = E.legal_moves(b, "O", [d1, d2])
+            ms = E.legal_moves(b, on, [d1, d2])
             if not ms:
-                tot += w * neg(V(b, "X", ply - 1, c2, own2, nb, na))
+                tot += w * neg(V(b, opp[on], k - 1, c2, own2, nb, na))
                 continue
-            if ply - 1 > 0 and len(ms) > 8:
-                ms = sorted(ms, key=lambda m: probs(m[0], "X")[1])[:8]
-            tot += w * max(neg(V(m[0], "X", ply - 1, c2, own2, nb, na)) for m in ms)
+            if k - 1 > 0 and len(ms) > 8:
+                ms = sorted(ms, key=lambda m: probs(m[0], opp[on])[1])[:8]
+            tot += w * max(neg(V(m[0], opp[on], k - 1, c2, own2, nb, na)) for m in ms)
         return tot / 36.0
 
-    nd, dt = root(cube_val, own), root(2 * cube_val, "X")
+    def V(b, on, k, cube, own, na, nb):
+        if k == 0 or b["offX"] == 15 or b["offO"] == 15:
+            return leaf(b, on, cube, own, na, nb)
+        nd = roll_avg(b, on, k, cube, own, na, nb)
+        # cube dead only for the DOUBLER (winning the current cube already wins the match); the
+        # taker's position never forbids a double (125898: black redouble at 3-away vs 2-away).
+        if own not in (None, on) or (match and na <= cube):
+            return nd
+        dp = mwc(na - cube, nb) if match else cube
+        return max(nd, min(roll_avg(b, on, k, 2 * cube, opp[on], na, nb), dp))
+
+    V.roll_avg = roll_avg
+    return V, neg, mwc
+
+
+_CUBE_RUST = os.environ.get("TAVLATV_CUBE_RUST", "1") == "1"
+
+
+def _cubeful_rs():
+    """tavlatv_rs.cubeful_eval if the built module has it (else the Python _cf_engine reference)."""
+    if not _CUBE_RUST:
+        return None
+    try:
+        import tavlatv_rs
+    except ImportError:
+        return None
+    return getattr(tavlatv_rs, "cubeful_eval", None)
+
+
+@functools.lru_cache(maxsize=64)
+def _met_flat(n, flag):
+    """flat (n+1)^2 MWC table for tavlatv_rs.cubeful_eval: [a*(n+1)+b] = mwc_need_exact(a, b, flag)."""
+    from met import mwc_need_exact
+    return [mwc_need_exact(a, c, flag) if a and c else 0.0 for a in range(n + 1) for c in range(n + 1)]
+
+
+def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
+    """Recursive cubeful cube triple (doubler frame, same units as the Janowski-at-root triples).
+    109077 redouble: gnubg 2-ply ND -.520 DT -1.328; root-Janowski -.542/-1.831; this -.549/-1.329."""
+    from rust_bridge import own_to_physical
+    match = match_len > 0
+    b = own_to_physical(X, O)          # on roll = 'O' (engine convention)
+    own = None if owner == 0 else ("O" if owner == 1 else "X")
+    na, nb = (match_len - sa, match_len - sb) if match else (0, 0)
+    flag = 1 if match and (na == 1 or nb == 1) else 0
+    from met import mwc_need_exact
+
+    def mwc(a, c):
+        return mwc_need_exact(a, c, flag)
+
+    rs = _cubeful_rs()
+    if rs is not None:   # Rust port of _cf_engine (rayon over the 21 root rolls)
+        met = _met_flat(match_len, flag) if match else []
+        args = (b["X"], b["O"], b["barX"], b["barO"], b["offX"], b["offO"], "O", ply, cube_val, own or "",
+                na, nb, met, match_len, _MONEY_JACOBY)
+        nd, dt = rs(*args, "nodouble"), rs(*args, "doubletake")
+    else:
+        V, _neg, mwc = _cf_engine(match_len, sa, sb)
+        nd = V.roll_avg(b, "O", ply, cube_val, own, na, nb)
+        dt = V.roll_avg(b, "O", ply, 2 * cube_val, "X", na, nb)
     if not match:
         return {"noDouble": nd / cube_val, "doubleTake": dt / cube_val, "doublePass": 1.0}
-    mw, ml = mwc_need_exact(na - cube_val, nb, flag), mwc_need_exact(na, nb - cube_val, flag)
+    mw, ml = mwc(na - cube_val, nb), mwc(na, nb - cube_val)
     den = mw - ml
     if abs(den) < 1e-12:
         return {"noDouble": 0.0, "doubleTake": 0.0, "doublePass": 0.0}
