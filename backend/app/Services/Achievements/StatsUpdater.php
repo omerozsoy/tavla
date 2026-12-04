@@ -4,6 +4,7 @@ namespace App\Services\Achievements;
 
 use App\Models\MatchMove;
 use App\Models\MatchResult;
+use App\Models\Room;
 use App\Models\User;
 use App\Models\UserStat;
 use App\Support\ErrorJournalConfig as Cfg;
@@ -354,10 +355,16 @@ final class StatsUpdater
         $opp = $color === 'white' ? 'black' : 'white';
         $out = ['doubles' => 0, 'saw_66' => false, 'saw_22' => false, 'gammons' => 0, 'backgammons' => 0,
             'flags' => [], 'took_cube' => false];
-        foreach (MatchMove::orderedRows($mr->room_code) as $r) {
+        $rows = MatchMove::orderedRows($mr->room_code);
+        // TERK/TIMEOUT ile biten maçın SON oyunu (applyClockEnd pozisyon değeriyle mars yazar) oynanarak
+        // kazanılmadı -> mars/katmerli sayılmaz. Pes (RESIGN) oyuncu kararı -> sayılır.
+        $endReason = Room::where('code', $mr->room_code)->value('end_reason');
+        $forfeitEndId = in_array($endReason, ['ABANDON', 'TIMEOUT'], true)
+            ? $rows->where('kind', 'end')->last()?->id : null;
+        foreach ($rows as $r) {
             if ($r->kind === 'end') {
                 $mult = intdiv((int) $r->points, max(1, (int) $r->cube_value));
-                if ($r->winner === $color && $mult >= 2) {
+                if ($r->winner === $color && $mult >= 2 && $r->id !== $forfeitEndId) {
                     $out['gammons']++;
                     $out['backgammons'] += $mult >= 3 ? 1 : 0;
                 }

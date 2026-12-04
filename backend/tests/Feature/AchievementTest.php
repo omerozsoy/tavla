@@ -210,6 +210,32 @@ class AchievementTest extends TestCase
         $this->assertFalse($has('backgammon_1'));
     }
 
+    // Terk/timeout ile biten maçın SON oyunundaki (pozisyon değeriyle yazılan) mars sayılmaz; önceki oyunlar sayılır.
+    public function test_forfeit_final_game_gammon_not_counted(): void
+    {
+        $u = $this->makeUser('ff');
+        $opp = $this->makeUser('ff-opp');
+        $room = Room::create([
+            'code' => 'ACHF1', 'p1_user_id' => $u->id, 'p1_token' => 'a1', 'p1_name' => $u->nickname,
+            'p2_user_id' => $opp->id, 'p2_token' => 'a2', 'p2_name' => $opp->nickname,
+            'status' => 'finished', 'mode' => 'ranked', 'authoritative' => true, 'target' => 5,
+            'server_match' => ['target' => 5, 'score' => ['white' => 5, 'black' => 0], 'done' => true, 'winner' => 'white'],
+        ]);
+        $room->forceFill(['end_reason' => 'ABANDON'])->save();
+        $mk = fn ($a) => MatchMove::create(array_merge(['room_id' => $room->id, 'room_code' => 'ACHF1', 'player' => 'white'], $a));
+        $mk(['game_no' => 1, 'seq' => 1, 'kind' => 'end', 'winner' => 'white', 'points' => 2, 'cube_value' => 1]); // oynanarak mars
+        $mk(['game_no' => 2, 'seq' => 1, 'kind' => 'end', 'winner' => 'white', 'points' => 3, 'cube_value' => 1]); // terk -> katmerli yazıldı
+        Sanctum::actingAs($u);
+        $this->postJson('/api/rating/report', [
+            'won' => true, 'opponent_rating' => 1500, 'match_length' => 5, 'ranked' => true, 'room_code' => 'ACHF1',
+        ])->assertOk();
+
+        $stat = UserStat::forUser($u->id);
+        $this->assertSame(1, (int) $stat->total_gammons);
+        $this->assertSame(0, (int) $stat->total_backgammons);
+        $this->assertFalse(UserAchievement::where('user_id', $u->id)->where('achievement_slug', 'tavla_katmerli_win')->exists());
+    }
+
     // Analiz-sonrası (PR job): gnubg karar kayıpları/kazanma %/şans/PR -> rozetler; maç başına tek kez.
     public function test_apply_analysis_unlocks_skill_cube_luck_and_is_idempotent(): void
     {
