@@ -81,4 +81,13 @@ return [
     'motor_url' => env('GNUBG_MOTOR_URL', ''),
     'motor_shadow' => (bool) env('GNUBG_MOTOR_SHADOW', false),
     'motor_shadow_admin_only' => (bool) env('GNUBG_MOTOR_SHADOW_ADMIN_ONLY', true),
+
+    // --- MOTOR CANLI TEST ROTASI (izole in-game test) ----------------------------------------
+    // Belirli kullanıcıların BOT maçı yeni TavlaTV motoruna (adapter :8200) yönlendirilir; herkes
+    // gnubg'de (url) kalır. "önce ben denerim, çalışırsa herkese" akışı: motor_live_url=:8200 +
+    // motor_live_user_ids=<benim id> -> yalnız benim bot maçlarım Rust motoruyla. Boşsa (varsayılan)
+    // hiçbir yönlendirme YOK -> sıfır davranış değişimi. Herkese açmak AYRI karar (GNUBG_URL cutover).
+    // Bkz GnuBgClient::motorUrlForUser.
+    'motor_live_url' => env('GNUBG_MOTOR_LIVE_URL', ''),
+    'motor_live_user_ids' => env('GNUBG_MOTOR_LIVE_USER_IDS', ''),
 ];

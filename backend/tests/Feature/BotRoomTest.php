@@ -110,7 +110,7 @@ class BotRoomTest extends TestCase
 
             public function __construct() {} // gnubg/validator bağımlılığı yok (sahte)
 
-            public function chooseSteps(array $state, array $sm, int $level): array
+            public function chooseSteps(array $state, array $sm, int $level, ?string $motorUrl = null): array
             {
                 if ($this->throw) {
                     throw new BotUnavailableException('test-unavailable');

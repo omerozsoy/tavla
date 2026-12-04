@@ -229,8 +229,15 @@ class GnuBgClient
      * Yapisal konumu analiz et. Doner: ['gnubgid'=>..., 'result'=>gnubg.hint()] veya null.
      * gnubg.hint().hint[] = adaylar: {move, equity(cubeful/EMG), eqdiff(kayip), details.probs}.
      */
-    public function analyze(array $position): ?array
+    public function analyze(array $position, ?string $baseOverride = null): ?array
     {
+        // MOTOR TEST ROTASI: belirli kullanıcının bot maçı yeni TavlaTV motoruna (ör. :8200) yönlendirilir.
+        // YALNIZ o base denenir (gnubg'ye SESSIZ failover YOK -> test sadık; motor düşükse bot duraklar,
+        // bugün gnubg düşünce olduğu gibi). Routing kararı GnuBgClient::motorUrlForUser'da (env-kapılı).
+        if ($baseOverride !== null && $baseOverride !== '') {
+            return $this->tryAnalyze([$baseOverride], $position);
+        }
+
         // ÖN PLAN (CANLI BOT): ön plan havuzunu yük-dengeli (shuffle) + failover kullanır. Maç sırasında
         // botun hamlesi buradan hesaplanır. Ön plan tümü düşükse arka plan havuzuna düşer (redundans ->
         // oyun durmaz). Arka plan PR/heal AYRI havuzda olduğundan "onayla" heal yükünün ARKASINDA BEKLEMEZ.
@@ -241,6 +248,27 @@ class GnuBgClient
         $fallback = array_values(array_diff($this->backgroundBases(), $fg));
 
         return $this->tryAnalyze(array_merge($fg, $fallback), $position);
+    }
+
+    /**
+     * MOTOR TEST ROTASI kapısı: insan oyuncu (bot maçında p1) yeni motora yönlendirilsin mi?
+     * Döner: motor base URL (ör. http://127.0.0.1:8200) VEYA null (normal gnubg).
+     *
+     * Kapılar (hepsi env, varsayılan KAPALI -> null -> sıfır davranış değişimi):
+     *   gnubg.motor_live_url        boş değilse rota aktif
+     *   gnubg.motor_live_user_ids   virgüllü id listesi; insan bu listedeyse motora gider
+     * Liste boş + url dolu -> KİMSE yönlenmez (kaza koruması; test için id açıkça eklenmeli).
+     */
+    public static function motorUrlForUser(?int $humanId): ?string
+    {
+        $url = trim((string) config('gnubg.motor_live_url', ''));
+        if ($url === '' || $humanId === null) {
+            return null;
+        }
+        $ids = array_filter(array_map('intval', array_map('trim',
+            explode(',', (string) config('gnubg.motor_live_user_ids', '')))));
+
+        return in_array((int) $humanId, $ids, true) ? $url : null;
     }
 
     /**
