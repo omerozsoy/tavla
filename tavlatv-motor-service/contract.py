@@ -17,10 +17,33 @@ import time
 
 from convert import board_signature, move_to_steps, structured_to_own
 
+
+def _gnubg_steps(notation):
+    """move_to_steps -> gnubg /analyze step sozlesmesi: 0-TABANLI nokta indeksi + die alani.
+    PHP BotMoveService::boardAfter `$pts = array_values($state['points'])` -> 0..23 indeksli;
+    nokta P -> index P-1. gnubg 8092 step'leri 0-tabanli ([{from:23,to:12,die:0}]); adaptorun
+    move_to_steps'i 1-tabanli (nokta 24) -> $pts[24] TANIMSIZ -> 500. Burada hint icin 0-tabanliya
+    cevrilir ('bar'/'off' STRING kalir: PHP $from==='bar' / $to==='off'). `move` alani (1-tabanli
+    gosterim) DEGISMEZ. move_to_steps'in KENDISI degismez (ic board_signature 1-tabanli own kullanir)."""
+    out = []
+    for s in move_to_steps(notation):
+        f, t = s["from"], s["to"]
+        out.append({
+            "from": "bar" if f == "bar" else int(f) - 1,
+            "to": "off" if t == "off" else int(t) - 1,
+            "die": 0,
+        })
+    return out
+
 TAVLATV_MOTOR_PATH = None  # set by adapter via sys.path; import is lazy below
 
 
 def _engine():
+    # TAVLATV_USE_RUST=1 → derin checker aramasi (analyze_moves) Rust native motora
+    # (tavlatv_rs) gider; kup/MWC/luck Python'a delege. Kapaliyken tam-Python (eski).
+    if os.environ.get("TAVLATV_USE_RUST") == "1":
+        import rust_bridge  # noqa: E402 — service dizininde, contract ile yan yana
+        return rust_bridge
     import tavlatv_server as xs  # noqa: E402 — path inserted by adapter/tests
     return xs
 
@@ -48,21 +71,28 @@ def _played_to_own_steps(played_steps, turn):
     return [{"from": conv(s["from"]), "to": conv(s["to"])} for s in played_steps]
 
 
-def _emg_loss(xs, best, played, match_len, score_a, score_b, cube):
-    """Match-play EMG loss, mirroring tavlatv_server.analyze_match exactly."""
+def _rank_moves(xs, moves, match_len, score_a, score_b, cube):
+    """Match play: each move's equity -> EMG at this score (gnubg 'Eq.'), re-sorted best-first.
+
+    The engine ranks by cubeless MONEY equity; at e.g. DMP gammons are worthless, so the
+    money-best is often not the match-best (856327: 2x PR, wrong 'best'). gnubg/XG rank by
+    match equity -> we do the same from each move's own probs. Money (match_len<=0): unchanged.
+    ponytail: re-rank at the root only; inner plies still pick replies by money equity.
+    """
+    if match_len <= 0 or not moves:
+        return moves
     import met
 
-    need_a = match_len - score_a
-    need_b = match_len - score_b
-    best_mwc = xs._move_mwc(best, need_a, need_b, cube)
-    played_mwc = xs._move_mwc(played, need_a, need_b, cube)
-    mwc_loss = best_mwc - played_mwc
+    need_a, need_b = match_len - score_a, match_len - score_b
     mwc_win = met.mwc_from_score(score_a + cube, score_b, match_len)
     mwc_lose = met.mwc_from_score(score_a, score_b + cube, match_len)
     denom = mwc_win - mwc_lose
-    if denom > 1e-9:
-        return 2.0 * mwc_loss / denom
-    return best["equity"] - played["equity"]  # degenerate: fall back to money
+    if denom <= 1e-9:
+        return moves  # degenerate (cube can't change the outcome): keep money order
+    out = [dict(m, equity=(2.0 * xs._move_mwc(m, need_a, need_b, cube) - mwc_win - mwc_lose) / denom)
+           for m in moves]
+    out.sort(key=lambda m: m["equity"], reverse=True)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +199,13 @@ def _diceless_response(pos: dict, t0: float) -> dict:
     score_b = int(score.get(opp, 0) or 0)
     crawford = bool(pos.get("crawford", False))
 
-    r = xs.analyze(X, O, cube_value, 0, match_len, score_a, score_b, crawford)
+    # Derin küp: PHP applyEval cubePlies gonderir (L1-10=2, L11/12=3). Motor destekliyorsa
+    # (Rust bridge) N-ply pre-roll eval; yoksa (tam-Python xs) statik 0-ply (bugunku).
+    cube_ply = int(pos.get("cubePlies", 0) or 0)
+    if cube_ply > 0 and hasattr(xs, "analyze_deep"):
+        r = xs.analyze_deep(X, O, cube_value, 0, match_len, score_a, score_b, crawford, ply=cube_ply)
+    else:
+        r = xs.analyze(X, O, cube_value, 0, match_len, score_a, score_b, crawford)
 
     # evaluate = 5-cumulative [win, winGammon, winBG, loseGammon, loseBG]
     evaluate = [
@@ -209,9 +245,28 @@ def analyze_response(pos: dict) -> dict:
     dice = pos["dice"]
     plies = int(pos.get("plies", 2))
 
-    # fast=True: numpy forward (~3.5x), kalite-notr (benchmark: best-move uyumu
-    # %100, loss delta 0.0001) — canli hint icin guvenli hizlandirma.
-    moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True)  # best->worst
+    # L12 adaptif (PHP BotMoveService applyEval zaten gonderir): base_ply taban +
+    # yakin adaylari escalatePlies'a yukselt. Yalniz motor destekliyorsa (Rust bridge);
+    # tam-Python xs'te metod yok -> plain analyze_moves'a duser (bugunku davranis).
+    if pos.get("adaptive") and hasattr(xs, "analyze_moves_adaptive"):
+        moves = xs.analyze_moves_adaptive(
+            X, O, dice, base_ply=plies,
+            esc_ply=int(pos.get("escalatePlies", plies + 1)),
+            top_gap=float(pos.get("topGap", 0.040)),
+            max_seconds=float(pos.get("maxSeconds", 10.0)),
+            movefilter=pos.get("movefilter", "large"),
+        )  # best->worst
+    else:
+        # fast=True: numpy forward (~3.5x), kalite-notr (benchmark: best-move uyumu
+        # %100, loss delta 0.0001) — canli hint icin guvenli hizlandirma.
+        moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True)  # best->worst
+
+    # Match play: rank by EMG at this score (bot + hint + played.loss all match-aware).
+    turn = pos.get("turn", "white")
+    opp = "black" if turn == "white" else "white"
+    score = pos.get("score") or {}
+    moves = _rank_moves(xs, moves, int(pos.get("matchLength", 0) or 0),
+                        int(score.get(turn, 0) or 0), int(score.get(opp, 0) or 0), _cube_value(pos))
 
     best_eq = moves[0]["equity"] if moves else 0.0
     hint = []
@@ -220,7 +275,7 @@ def analyze_response(pos: dict) -> dict:
             "move": m["move"],
             "equity": m["equity"],
             "eqdiff": best_eq - m["equity"],
-            "steps": move_to_steps(m["move"]),
+            "steps": _gnubg_steps(m["move"]),  # 0-tabanli (PHP boardAfter + gnubg paritesi)
             # engine nets are gnubg-style cumulative: win>=gammon>=bg
             "details": {"probs": [
                 m["win"], m["gammon"], m["bg"], m["opp_gammon"], m["opp_bg"],
@@ -230,7 +285,6 @@ def analyze_response(pos: dict) -> dict:
     played = None
     played_steps = pos.get("playedSteps")
     if played_steps and moves:
-        turn = pos.get("turn", "white")
         own_steps = _played_to_own_steps(played_steps, turn)
         played_sig = board_signature(X, O, own_steps)
         match = None
@@ -239,20 +293,8 @@ def analyze_response(pos: dict) -> dict:
                 match = m
                 break
         if match is not None:
-            match_len = int(pos.get("matchLength", 0) or 0)
-            if match_len > 0:
-                score = pos.get("score") or {}
-                cube = _cube_value(pos)
-                # score_a = on-roll (X=turn) player's score, score_b = opponent
-                opp = "black" if turn == "white" else "white"
-                loss = _emg_loss(
-                    xs, moves[0], match, match_len,
-                    int(score.get(turn, 0) or 0),
-                    int(score.get(opp, 0) or 0), cube,
-                )
-            else:
-                loss = moves[0]["equity"] - match["equity"]
-            played = {"move": match["move"], "loss": loss}
+            # equities already EMG in match play (_rank_moves) -> one formula for both
+            played = {"move": match["move"], "loss": moves[0]["equity"] - match["equity"]}
 
     return {
         "gnubgid": pos.get("gnubgid"),
@@ -396,97 +438,228 @@ def _write_progress(key, done, total):
         pass  # ponytail: best-effort progress; absence of /dev/shm is non-fatal
 
 
-def _played_own_steps(notation):
-    """.mat standard notation -> own-numbering steps for the ON-ROLL player.
+# ---- gnubg _reviewmatch port ------------------------------------------------
+# Below is a FAITHFUL port of /opt/gnubg-service/gnubg_service.py _reviewmatch +
+# _review_decision + _review_cube (2026-12-04), with only the two gnubg engine
+# calls (hint / cube hint) swapped for the motor. Same LogEntry shape the PHP
+# (prFromReviewLog, CheatScan best/notation) and the UI (MatReview: pos, dice,
+# playedSteps, cands[].notation/steps/probs, seq, game, cube.*) consume.
+# Structured frame: points[i] white +, black -; white point P = index P-1,
+# black point P = index 24-P; steps {from,to: 0-23|'bar'|'off', die:0}.
 
-    For the on-roll player the .mat point numbers ARE own numbering (home 1-6,
-    far 19-24) — identical to the frame analyze_moves' candidate notation uses —
-    so played & candidate boards are directly comparable via board_signature.
-    """
-    import tavlatv_match as tm
-    return [{"from": f, "to": t} for f, t in tm.parse_move_string(notation)]
+_SIGN = {"white": 1, "black": -1}
+_REVIEW_CUBE_MAX_SECONDS = 60.0
+# gnubg _reviewmatch: "set evaluation movefilter N 0 40 0 0" (accept top 40). The live bot's
+# narrow filter (0,16,0.32) drops the real best move in review (856327 #24: loss .249 vs .057).
+_REVIEW_MF = (40, 0, 0.0)
 
 
-def _checker_entry(xs, tm, board, color, dice, notation, plies,
-                   match_len, score_a, score_b, cube_val):
-    """Score one checker decision -> {player, cands, loss, fill} + advanced board.
+def _engine_ply(gnubg_plies):
+    """gnubg N-ply -> motor ply N+1. The motor counts XG-style (ply 1 = static eval) and its
+    net only reads 'just-moved' positions right, so EVEN motor plies are off by a tempo
+    (856327 #9: ply2 win .43/gammon .41 vs gnubg .64/.20; pre-roll cube ply0/2 flip the
+    decision). gnubg 2-ply == motor 3-ply (same best move, sane probs)."""
+    return max(0, int(gnubg_plies)) + 1
 
-    color: engine 'O' (white/P1) or 'X' (black/P2) — the on-roll player (= X).
-    Returns (entry_or_None, next_board). entry None only on an unparseable move
-    (noise): caller stops the game, keeping the valid prefix.
-    """
-    player = "white" if color == "O" else "black"
-    X, O = xs._xe.physical_to_own(board, color)
-    # fast=True: kalite-notr hizlandirma (best-move uyumu %100, loss delta 0.0001)
-    # — reviewmatch/analyzematch per-hamle PR hesabi icin guvenli.
-    moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True)
-    nb = tm._apply_notation(board, color, notation)
+
+def _initial_pos():
+    return {
+        "points": [-2, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, -5, 5, 0, 0, 0, -3, 0, -5, 0, 0, 0, 0, 2],
+        "bar": {"white": 0, "black": 0},
+        "off": {"white": 0, "black": 0},
+        "turn": "white",
+    }
+
+
+def _apply_our_steps(points, bar, steps, turn):
+    """Apply Step[] (with single-checker hits) -> (points, bar)."""
+    pts = [int(x) for x in points]
+    b = {"white": int((bar or {}).get("white", 0) or 0), "black": int((bar or {}).get("black", 0) or 0)}
+    sign = _SIGN[turn]
+    opp = "black" if turn == "white" else "white"
+    for st in steps:
+        frm, to = st.get("from"), st.get("to")
+        if frm == "bar":
+            b[turn] -= 1
+        else:
+            pts[int(frm)] -= sign
+        if to != "off":
+            t = int(to)
+            if pts[t] == -sign:  # blot -> hit
+                pts[t] = 0
+                b[opp] += 1
+            pts[t] += sign
+    return pts, b
+
+
+def _pt_index(turn, tok):
+    """mover point token -> structured index / 'bar' / 'off' (25=bar, 0=off dialect too)."""
+    if tok in ("bar", "off"):
+        return tok
+    p = int(tok)
+    if p == 25:
+        return "bar"
+    if p == 0:
+        return "off"
+    return (p - 1) if turn == "white" else (24 - p)
+
+
+def _notation_steps(turn, notation):
+    """'8/5 6/5', 'bar/20', '13/7*/2', '24/18(2)' -> Step[] (mover frame)."""
+    steps = []
+    for token in notation.split():
+        token = token.replace("*", "")
+        count = 1
+        if "(" in token:
+            base, _, rest = token.partition("(")
+            count = int(rest.rstrip(")") or "1")
+            token = base
+        parts = token.split("/")
+        for _ in range(count):
+            for i in range(len(parts) - 1):
+                steps.append({"from": _pt_index(turn, parts[i]), "to": _pt_index(turn, parts[i + 1]), "die": 0})
+    return steps
+
+
+def _steps_to_notation(turn, steps):
+    def loc(idx):
+        if idx in ("bar", "off"):
+            return idx
+        p = int(idx)
+        return str(p + 1) if turn == "white" else str(24 - p)
+    parts = ["%s/%s" % (loc(s.get("from")), loc(s.get("to"))) for s in (steps or [])]
+    return " ".join(parts) if parts else "(pas)"
+
+
+def _probs6(m):
+    """engine cumulative (win, gammon, bg, opp_gammon, opp_bg) -> UI exclusive [wn,wg,wb,ln,lg,lb]."""
+    w, wg, wb = float(m["win"]), float(m["gammon"]), float(m["bg"])
+    lg, lb = float(m.get("opp_gammon", 0.0)), float(m.get("opp_bg", 0.0))
+    lose = max(0.0, 1.0 - w)
+    return [max(0.0, w - wg), max(0.0, wg - wb), max(0.0, wb),
+            max(0.0, lose - lg), max(0.0, lg - lb), max(0.0, lb)]
+
+
+def _owner_code(cube_owner, mover):
+    """structured owner ('white'/'black'/None) -> engine (0=center, 1=mover/X, -1=O)."""
+    if cube_owner is None:
+        return 0
+    return 1 if cube_owner == mover else -1
+
+
+def _review_decision(xs, pos_points, bar, off, turn, dice, played_steps, match_len, plies,
+                     score, cube_val):
+    """One checker decision -> LogEntry (gnubg _review_decision shape)."""
+    entry = {
+        "player": turn,
+        "pos": {"points": list(pos_points), "bar": dict(bar), "off": dict(off), "turn": turn},
+        "dice": list(dice),
+        "playedSteps": played_steps,
+        "notation": None, "best": None, "loss": 0.0, "cands": [], "probs": None,
+    }
+    opp = "black" if turn == "white" else "white"
+    pos = {"points": pos_points, "bar": bar, "turn": turn}
+    try:
+        X, O = structured_to_own(pos)
+        kw = {"mf": _REVIEW_MF} if hasattr(xs, "analyze_deep") else {}  # Rust bridge only
+        moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True, **kw)
+        moves = _rank_moves(xs, moves, match_len, int(score.get(turn, 0)), int(score.get(opp, 0)), cube_val)
+    except Exception as e:  # noqa: BLE001 — gnubg parity: error on the entry, review goes on
+        entry["error"] = str(e)
+        return entry
     if not moves:
-        # No legal move engine-side but notation present -> treat as filler.
-        return {"player": player, "cands": [], "loss": 0.0, "fill": True}, (nb or board)
-
-    cands = [{"move": m["move"], "equity": float(m["equity"])} for m in moves]
-    best = moves[0]
-    matched = None
-    psig = board_signature(X, O, _played_own_steps(notation))
-    for m in moves:
-        if board_signature(X, O, move_to_steps(m["move"])) == psig:
-            matched = m
-            break
-    if matched is None:
-        matched = best  # played not found (noisy/illegal in engine) -> loss 0
-
-    if match_len > 0:
-        loss = _emg_loss(xs, best, matched, match_len, score_a, score_b, cube_val)
-    else:
-        loss = best["equity"] - matched["equity"]
-
-    fill = len(cands) < 2  # single legal move = forced (not a real choice)
-    entry = {"player": player, "cands": cands, "loss": float(loss), "fill": fill}
-    return entry, (nb if nb is not None else board)
+        return entry
+    cands = [{"notation": m["move"], "equity": float(m["equity"]),
+              "steps": _notation_steps(turn, m["move"]), "probs": _probs6(m)} for m in moves]
+    entry["cands"] = cands
+    entry["best"] = cands[0]["notation"]
+    entry["probs"] = cands[0]["probs"]
+    try:
+        played_after = _apply_our_steps(pos_points, bar, played_steps, turn)
+        matched = next((c for c in cands
+                        if _apply_our_steps(pos_points, bar, c["steps"], turn) == played_after), None)
+    except Exception:  # noqa: BLE001
+        matched = None
+    if matched is not None:
+        entry["notation"] = matched["notation"]
+        entry["loss"] = max(0.0, cands[0]["equity"] - matched["equity"])
+        entry["probs"] = matched["probs"]
+    else:  # played not among engine candidates -> gnubg parity: notation from steps, loss unknown
+        entry["notation"] = _steps_to_notation(turn, played_steps)
+        entry["loss"] = 0.0
+    return entry
 
 
-def _cube_entry(xs, board, color, chosen, match_len, score_a, score_b, cube_val, crawford):
-    """Score one cube action -> {player, cube:{chosen, equities{nd,dt,dp}}}.
+def _review_cube(xs, pos_points, bar, off, decider, chosen, cube_val, cube_owner, match_len,
+                 plies, score, crawford):
+    """One cube action -> LogEntry with cube{chosen,isResponse,win,equity,equities,recommended,...}.
 
-    equities = the diceless cube derivation from Task 5 (match-exact or money),
-    evaluated from the MOVER's perspective. For a response (take/drop) the mover
-    is the opponent (the doubler); the three equities stay in the doubler frame
-    (prFromReviewLog::cubeLoss flips to responder perspective itself).
+    Equities are in the DOUBLER (mover) frame: for a response the board AND the scores
+    flip to the doubler (regression: test_cube_response_uses_doubler_score_frame).
     """
     is_response = chosen in ("take", "drop")
-    mover_color = ("X" if color == "O" else "O") if is_response else color
-    # For a response the board flips to the DOUBLER (mover); the scores must flip
-    # with it so score_a corresponds to X (= the doubler). The caller passes the
-    # responder's scores (score_a = acting player's), so swap when is_response —
-    # else (match-play, unequal scores) doubleTake is computed against the wrong
-    # need and the take/drop cube loss skews.
-    sa, sb = (score_b, score_a) if is_response else (score_a, score_b)
-    X, O = xs._xe.physical_to_own(board, mover_color)
-    r = xs.analyze(X, O, cube_val, 0, match_len, sa, sb, crawford)
-    if match_len > 0 and not crawford:
-        equities = _match_cube_equities(xs, r, match_len - sa, match_len - sb, cube_val)
+    mover = ("black" if decider == "white" else "white") if is_response else decider
+    other = "black" if mover == "white" else "white"
+    snap = {"points": list(pos_points), "bar": dict(bar), "off": dict(off), "turn": decider,
+            "cube": {"value": cube_val, "owner": cube_owner}}
+    cube = {"chosen": chosen, "isResponse": is_response, "win": 0.0, "equity": 0.0,
+            "equities": {}, "highlight": None, "recommended": chosen, "recommendedText": None,
+            "correct": True, "loss": 0.0}
+    entry = {"player": decider, "pos": snap, "notation": chosen, "best": chosen,
+             "loss": 0.0, "cube": cube}
+    sa, sb = int(score.get(mover, 0)), int(score.get(other, 0))
+    try:
+        X, O = structured_to_own({"points": pos_points, "bar": bar, "turn": mover})
+        owner = _owner_code(cube_owner, mover)
+        if hasattr(xs, "analyze_deep"):  # offline review: no live deadline (truncation skews equities)
+            r = xs.analyze_deep(X, O, cube_val, owner, match_len, sa, sb, crawford, ply=plies,
+                                max_seconds=_REVIEW_CUBE_MAX_SECONDS)
+        else:
+            r = xs.analyze(X, O, cube_val, owner, match_len, sa, sb, crawford)
+        if match_len > 0 and not crawford:
+            eq = _match_cube_equities(xs, r, match_len - sa, match_len - sb, cube_val)
+        else:
+            eq = _money_cube_equities(float(r["cubeless"]), float(r["win"]))
+    except Exception as e:  # noqa: BLE001
+        cube["error"] = str(e)
+        return entry
+    cube["equities"] = eq
+    cube["recommendedText"] = _PROPER.get(r.get("cube_decision"))
+    mover_win = float(r["win"]) * 100.0
+
+    noD, dbT, dbP = eq["noDouble"], eq["doubleTake"], eq["doublePass"]
+    if is_response:
+        cube["win"] = max(0.0, 100.0 - mover_win)
+        take_v, pass_v = -dbT, -dbP
+        best = max(take_v, pass_v)
+        rec = "take" if take_v >= pass_v else "drop"
+        chosen_v = take_v if chosen == "take" else pass_v
+        cube["highlight"] = "doubleTake" if rec == "take" else "doublePass"
     else:
-        equities = _money_cube_equities(float(r["cubeless"]), float(r["win"]))
-    player = "white" if color == "O" else "black"
-    return {"player": player, "cube": {"chosen": chosen, "equities": equities}}
+        cube["win"] = mover_win
+        double_v = min(dbT, dbP)
+        best = max(noD, double_v)
+        rec = "double" if double_v > noD else "no-double"
+        chosen_v = double_v if chosen == "double" else noD
+        cube["highlight"] = "noDouble" if rec == "no-double" else ("doubleTake" if dbT <= dbP else "doublePass")
+    cube["recommended"] = rec
+    cube["equity"] = best
+    cube["loss"] = max(0.0, best - chosen_v)
+    cube["correct"] = cube["loss"] < 0.001
+    entry["loss"] = cube["loss"]
+    return entry
 
 
 def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> dict:
-    """Move-by-move review log — the AUTHORITATIVE PR source.
+    """Move-by-move review log — the AUTHORITATIVE PR source (gnubg _reviewmatch port).
 
-    {"ok", "matchLength", "names", "log":[entry...]}. Checker entries carry the
-    full candidate list + played-move loss (money or EMG per matchLength/score,
-    SAME formula as Task 4). Cube entries carry chosen + the 3 diceless equities
-    (Task 5). Forced/dance decisions are flagged fill=True (excluded from PR).
-
-    Replay is best-effort: a corrupt move/notation stops that game, preserving
-    the valid prefix (mirrors the production gnubg reviewMatch).
+    {"ok", "matchLength", "names", "decisions", "log":[LogEntry...]}. Checker entries carry
+    the full EMG-ranked candidate list + played loss; cube entries carry the 3 doubler-frame
+    equities; synthetic 'no-double' entries mark missed doubles (not in Crawford). A corrupt
+    move stops that game, keeping the valid prefix.
     """
-    import engine as eng
-    import tavlatv_match as tm
     xs = _engine()
-
+    eply = _engine_ply(plies)
     out = {"ok": False, "log": []}
     if not mat_text or not mat_text.strip():
         out["error"] = "empty-mat"
@@ -498,7 +671,6 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
     out["matchLength"] = match_len or 0
     out["names"] = names or ["White", "Black"]
 
-    # Count real decisions up front for progress %.
     total = 0
     for g in games:
         for (_c, kind, data) in g:
@@ -510,48 +682,99 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
     done = 0
     _write_progress(progress_key, 0, total)
 
+    # Crawford game = first game whose start score has someone at match_len-1 (cube dead).
+    crawford_gi = None
+    if match_len and match_len > 0:
+        for ci, cs in enumerate(game_scores):
+            if cs and max(cs.get("white", 0), cs.get("black", 0)) == match_len - 1:
+                crawford_gi = ci
+                break
+
     log = []
-    crawford = False  # ponytail: Crawford not tracked in .mat text; money cube still sane
-    # TODO(faz-2): derive Crawford from match length + game_scores (already parsed) —
-    # §6.2 makes reviewmatch authoritative for cube PR
     for gi, g in enumerate(games):
-        board = eng.opening()
+        pos = _initial_pos()
         cube_val = 1
-        gs = game_scores[gi] if gi < len(game_scores) else {"white": 0, "black": 0}
+        cube_owner = None
+        first_move = True
+        gscore = game_scores[gi] if gi < len(game_scores) else {"white": 0, "black": 0}
+        is_crawford = gi == crawford_gi
         for (color, kind, data) in g:
-            cc = "O" if color == "white" else "X"
-            # per-decision score: on-roll (this color) = score_a, opponent = score_b
-            sa = gs.get(color, 0)
-            sb = gs.get("black" if color == "white" else "white", 0)
             if kind == "cube":
                 if data in ("double", "take", "drop"):
-                    log.append(_cube_entry(xs, board, cc, data, match_len, sa, sb, cube_val, crawford))
+                    e = _review_cube(xs, pos["points"], pos["bar"], pos["off"], color, data,
+                                     cube_val, cube_owner, match_len, eply, gscore, is_crawford)
+                else:  # beaver etc. — placeholder (board still shown)
+                    snap = {"points": list(pos["points"]), "bar": dict(pos["bar"]),
+                            "off": dict(pos["off"]), "turn": color,
+                            "cube": {"value": cube_val, "owner": cube_owner}}
+                    e = {"player": color, "pos": snap,
+                         "cube": {"chosen": data, "win": 0, "equity": 0,
+                                  "recommended": data, "correct": True},
+                         "notation": data, "best": data, "loss": 0.0}
+                e["seq"] = len(log)
+                e["game"] = gi
+                log.append(e)
+                if data in ("double", "take", "drop"):
                     done += 1
                     _write_progress(progress_key, done, total)
-                    if data == "take":
-                        cube_val *= 2
+                if data == "take":
+                    cube_val *= 2
+                    cube_owner = color
                 continue
             if kind != "move":
                 continue
-            notation = data.get("notation")
-            dice = data.get("dice") or []
-            if not notation:  # dance / no move (dice but no play) -> filler, no analysis
-                log.append({"player": color, "cands": [], "loss": 0.0, "fill": True})
+            notation = data["notation"]
+            dice = data["dice"]
+            if not notation:  # dance: board + dice shown, no analysis
+                snap = {"points": list(pos["points"]), "bar": dict(pos["bar"]),
+                        "off": dict(pos["off"]), "turn": color,
+                        "cube": {"value": cube_val, "owner": cube_owner}}
+                log.append({"player": color, "dice": dice, "notation": "(no move)",
+                            "pos": snap, "best": None, "loss": 0.0, "seq": len(log), "game": gi})
                 continue
-            if len(dice) < 2:
+            try:
+                steps = _notation_steps(color, notation)
+            except Exception:  # noqa: BLE001
+                break  # corrupt notation -> stop this game
+            if len(dice) < 2 or not steps:
                 continue
-            entry, board = _checker_entry(xs, tm, board, cc, dice, notation, plies,
-                                          match_len, sa, sb, cube_val)
-            if entry is None:
-                break  # corrupt notation -> stop this game, keep prefix
-            log.append(entry)
-            if not entry.get("fill"):
-                done += 1
-                _write_progress(progress_key, done, total)
+            try:
+                pts, bar = _apply_our_steps(pos["points"], pos["bar"], steps, color)
+            except Exception:  # noqa: BLE001
+                break
+            off = dict(pos["off"])
+            off[color] += sum(1 for s in steps if s.get("to") == "off")
+            w = sum(x for x in pts if x > 0) + bar["white"] + off["white"]
+            b = sum(-x for x in pts if x < 0) + bar["black"] + off["black"]
+            if w != 15 or b != 15:
+                break  # corrupt .mat -> stop this game, keep prefix
+            e = _review_decision(xs, pos["points"], pos["bar"], pos["off"], color, dice,
+                                 steps, match_len, eply, gscore, cube_val)
+            e["pos"]["cube"] = {"value": cube_val, "owner": cube_owner}
+            # Missed double (speed-gated like gnubg): only when mover may double and is ahead.
+            if not first_move and not is_crawford and (cube_owner is None or cube_owner == color):
+                pr = e.get("probs")
+                win = (pr[0] + pr[1] + pr[2]) if pr else 1.0
+                if win >= 0.5:
+                    md = _review_cube(xs, pos["points"], pos["bar"], pos["off"], color, "no-double",
+                                      cube_val, cube_owner, match_len, eply, gscore, is_crawford)
+                    mc = md.get("cube") or {}
+                    if mc.get("recommended") == "double" and (mc.get("loss") or 0.0) >= 0.001:
+                        md["seq"] = len(log)
+                        md["game"] = gi
+                        log.append(md)
+            e["seq"] = len(log)
+            e["game"] = gi
+            log.append(e)
+            done += 1
+            _write_progress(progress_key, done, total)
+            pos["points"], pos["bar"], pos["off"] = pts, bar, off
+            first_move = False
 
     out["log"] = log
-    out["decisions"] = len([e for e in log if "cube" not in e and not e.get("fill")])
-    out["ok"] = len(log) > 0
+    out["decisions"] = len([e for e in log if e.get("pos") and not e.get("cube")
+                            and e.get("notation") != "(no move)"])
+    out["ok"] = out["decisions"] > 0
     if not out["ok"]:
         out["error"] = "no-moves-extracted"
     return out
