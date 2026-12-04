@@ -8,10 +8,11 @@ feeds it to the expected PR on a fixed fixture (parity guard).
 EXPECTED_WHITE_PR derivation (documented, reproducible):
   fixtures/sample.mat is a 1-point match. White (Alice) plays the opening 3-1
   as a splitting blunder (24/23 24/21) instead of making the 5-point (8/5 6/5);
-  at ply=2 that is an EMG loss of 0.12656 (deterministic, measured twice). Her
-  2nd move (13/8 13/9 on a 5-4) is the engine's best -> loss 0.0. Both are real
+  at gnubg plies=2 (= motor ply 3, match-EMG ranking) that is an EMG loss of 0.12771.
+  Her 2nd move (13/8 13/9 on a 5-4) loses 0.00212 to 23/18 18/14. Both are real
   (>=2 cands, spread >= OBVIOUS, loss <= CHK_LOSS_MAX) so chkDec=2:
-      PR = (0.12656 + 0.0) / 2 * 500 = 31.64
+      PR = (0.12771 + 0.00212) / 2 * 500 = 32.46
+  (2026-12-04: was 31.64 before the XG-oracle engine fixes + ply/EMG mapping.)
   Plausible: one clear opening blunder on an otherwise clean 2-decision game
   lands in the ~30 PR range (intermediate). Bob has one tiny error (0.0162),
   PR ~8 (expert) — not asserted here, white is the parity anchor.
@@ -36,7 +37,7 @@ _CUBE_FIXTURE = os.path.join(os.path.dirname(__file__), "..", "fixtures", "sampl
 with open(_CUBE_FIXTURE, encoding="utf-8") as _f:
     CUBE_SCORE_MAT = _f.read()
 
-EXPECTED_WHITE_PR = 31.64
+EXPECTED_WHITE_PR = 32.46
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +188,8 @@ def test_cube_response_uses_doubler_score_frame():
     assert math.isclose(take_eq["noDouble"], off_eq["noDouble"], abs_tol=1e-6)
     # Anchor to the engine's own x_mwc at the doubler's TRUE need (white needs 3):
     # the pre-fix buggy value (~0.07561, black's need=5 frame) is excluded.
-    assert take_eq["doubleTake"] > 0.09, (
+    # 2026-12-04 XG-fixed motor: true frame 0.0899 (was 0.10454); responder-frame bug ~0.0756.
+    assert take_eq["doubleTake"] > 0.085, (
         f"doubleTake={take_eq['doubleTake']} looks like the responder's frame")
 
 

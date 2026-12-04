@@ -54,7 +54,9 @@ TOL_MOTOR_ANCHOR = 1e-4
 # gnubg ~0.669). This is a cross-ENGINE divergence, not a coordinate bug: the
 # conversion round-trips bit-exact via the motor's own TVID oracle. Win-band is
 # skipped for these; best-move/direction checks still run.
-KNOWN_ENGINE_DIVERGENCE = {"race-white-ahead-diceless"}
+# (2026-12-04: bos. race-white-ahead-diceless'in "motor win~0.9998" farki motor hatasiydi —
+# XG oracle ile duzeltildi, artik win 0.669 = XG = gnubg.)
+KNOWN_ENGINE_DIVERGENCE: set = set()
 
 # Cube-DIRECTION cross-engine disagreements that are NOT coordinate bugs: a
 # borderline match cube where the two engines' cube machinery honestly differ.
@@ -62,8 +64,11 @@ KNOWN_ENGINE_DIVERGENCE = {"race-white-ahead-diceless"}
 # cube), the motor's MET-based cube_decision says double. Asserting cross-engine
 # agreement on a coin-flip cube is fragile; the adapter's cube equity MAGNITUDE
 # is already a documented proxy (contract._money_cube_equities). Direction is
-# still asserted on the CLEAR cases (opening no-double, race double).
-KNOWN_CUBE_DIVERGENCE = {"opening-white-match-5-2-diceless"}
+# still asserted on the CLEAR cases (opening no-double, diced race).
+# race-white-ahead-diceless: 15'e 15 simetrik bearoff, win 0.669 (XG=gnubg); gnubg DT .477 vs
+# ND .473 (marj 0.004) -> yazi-tura kup; eskiden "net double" sayiliyordu cunku motor yaris
+# hatasiyla win~1 goruyordu.
+KNOWN_CUBE_DIVERGENCE = {"opening-white-match-5-2-diceless", "race-white-ahead-diceless"}
 
 
 def _load():

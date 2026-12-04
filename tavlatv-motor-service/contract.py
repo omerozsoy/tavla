@@ -71,16 +71,66 @@ def _played_to_own_steps(played_steps, turn):
     return [{"from": conv(s["from"]), "to": conv(s["to"])} for s in played_steps]
 
 
-def _rank_moves(xs, moves, match_len, score_a, score_b, cube):
-    """Match play: each move's equity -> EMG at this score (gnubg 'Eq.'), re-sorted best-first.
+def _money_live(rW, rL, p, owner):
+    """gnubg eval.c MoneyLive (Janowski live cube, non-Jacoby). owner 0=center 1=mover -1=opp."""
+    if owner == 0:
+        tp = (rL - 0.5) / (rW + rL + 0.5)
+        cp = (rL + 1.0) / (rW + rL + 0.5)
+        if p < tp:
+            return -rL + (-1.0 + rL) * p / tp
+        if p < cp:
+            return -1.0 + 2.0 * (p - tp) / (cp - tp)
+        return 1.0 + (rW - 1.0) * (p - cp) / (1.0 - cp)
+    if owner == 1:
+        cp = (rL + 1.0) / (rW + rL + 0.5)
+        if p < cp:
+            return -rL + (1.0 + rL) * p / cp
+        return 1.0 + (rW - 1.0) * (p - cp) / (1.0 - cp)
+    tp = (rL - 0.5) / (rW + rL + 0.5)
+    if p < tp:
+        return -rL + (-1.0 + rL) * p / tp
+    return -1.0 + (rW + 1.0) * (p - tp) / (1.0 - tp)
 
-    The engine ranks by cubeless MONEY equity; at e.g. DMP gammons are worthless, so the
-    money-best is often not the match-best (856327: 2x PR, wrong 'best'). gnubg/XG rank by
-    match equity -> we do the same from each move's own probs. Money (match_len<=0): unchanged.
+
+def _cube_x(X, O):
+    """gnubg EvalEfficiency: contact 0.68; race 0.55 + 0.00125*pips(on roll), clamped [0.6, 0.7]."""
+    if X and O and max(X) + max(O) > 25:
+        return 0.68
+    pips = sum(p * c for p, c in X.items())
+    return min(0.7, max(0.6, 0.55 + 0.00125 * pips))
+
+
+def _money_cubeful(m, owner, x):
+    """gnubg Cl2CfMoney: dead*(1-x) + live*x, per-cube-unit money equity from probs dict m."""
+    w = float(m["win"])
+    g = float(m["gammon"]); b = float(m["bg"]); og = float(m["opp_gammon"]); ob = float(m["opp_bg"])
+    rW = 1.0 + (g + b) / w if w > 1e-7 else 1.0
+    rL = 1.0 + (og + ob) / (1.0 - w) if w < 1.0 - 1e-7 else 1.0
+    dead = w * rW - (1.0 - w) * rL
+    return dead * (1.0 - x) + _money_live(rW, rL, w, owner) * x
+
+
+def _money_cube_equities_cf(r, owner, x):
+    """Money cube triple (doubler frame, per current cube), gnubg 0-ply cubeful model:
+    ND = Cl2Cf(owner), DT = 2*Cl2Cf(opponent owns), DP = +1."""
+    return {"noDouble": _money_cubeful(r, owner, x),
+            "doubleTake": 2.0 * _money_cubeful(r, -1, x), "doublePass": 1.0}
+
+
+def _rank_moves(xs, moves, match_len, score_a, score_b, cube, owner=0, cube_x=0.68):
+    """Each move's equity -> what gnubg ranks by, re-sorted best-first.
+
+    Match: EMG at this score (gnubg 'Eq.'); the engine ranks by cubeless MONEY equity and at
+    e.g. DMP gammons are worthless (856327: 2x PR, wrong 'best'). Money: gnubg Cl2CfMoney
+    cubeful equity (cube ownership + Janowski x), not cubeless.
     ponytail: re-rank at the root only; inner plies still pick replies by money equity.
     """
-    if match_len <= 0 or not moves:
+    if not moves:
         return moves
+    if match_len <= 0:
+        out = [dict(m, equity=_money_cubeful(m, owner, cube_x)) for m in moves]
+        out.sort(key=lambda m: m["equity"], reverse=True)
+        return out
     import met
 
     need_a, need_b = match_len - score_a, match_len - score_b
@@ -203,7 +253,8 @@ def _diceless_response(pos: dict, t0: float) -> dict:
     # (Rust bridge) N-ply pre-roll eval; yoksa (tam-Python xs) statik 0-ply (bugunku).
     cube_ply = int(pos.get("cubePlies", 0) or 0)
     if cube_ply > 0 and hasattr(xs, "analyze_deep"):
-        r = xs.analyze_deep(X, O, cube_value, 0, match_len, score_a, score_b, crawford, ply=cube_ply)
+        r = xs.analyze_deep(X, O, cube_value, 0, match_len, score_a, score_b, crawford,
+                            ply=min(_engine_ply(cube_ply), _LIVE_MAX_PLY))  # gnubg -> motor ply (review ile ayni)
     else:
         r = xs.analyze(X, O, cube_value, 0, match_len, score_a, score_b, crawford)
 
@@ -243,7 +294,9 @@ def analyze_response(pos: dict) -> dict:
 
     X, O = structured_to_own(pos)
     dice = pos["dice"]
-    plies = int(pos.get("plies", 2))
+    # PHP sends gnubg plies; motor counts XG-style (+1). ponytail: live cap motor 3 (gnubg 3 ->
+    # motor 4 is ~20x slower, tens of seconds per move); L12 escalation keeps its deadline.
+    plies = min(_engine_ply(int(pos.get("plies", 2))), _LIVE_MAX_PLY)
 
     # L12 adaptif (PHP BotMoveService applyEval zaten gonderir): base_ply taban +
     # yakin adaylari escalatePlies'a yukselt. Yalniz motor destekliyorsa (Rust bridge);
@@ -251,7 +304,7 @@ def analyze_response(pos: dict) -> dict:
     if pos.get("adaptive") and hasattr(xs, "analyze_moves_adaptive"):
         moves = xs.analyze_moves_adaptive(
             X, O, dice, base_ply=plies,
-            esc_ply=int(pos.get("escalatePlies", plies + 1)),
+            esc_ply=min(_engine_ply(int(pos.get("escalatePlies", plies))), _LIVE_MAX_PLY + 1),
             top_gap=float(pos.get("topGap", 0.040)),
             max_seconds=float(pos.get("maxSeconds", 10.0)),
             movefilter=pos.get("movefilter", "large"),
@@ -265,8 +318,10 @@ def analyze_response(pos: dict) -> dict:
     turn = pos.get("turn", "white")
     opp = "black" if turn == "white" else "white"
     score = pos.get("score") or {}
+    cube_in = pos.get("cube") if isinstance(pos.get("cube"), dict) else {}
     moves = _rank_moves(xs, moves, int(pos.get("matchLength", 0) or 0),
-                        int(score.get(turn, 0) or 0), int(score.get(opp, 0) or 0), _cube_value(pos))
+                        int(score.get(turn, 0) or 0), int(score.get(opp, 0) or 0), _cube_value(pos),
+                        _owner_code(cube_in.get("owner"), turn), _cube_x(X, O))
 
     best_eq = moves[0]["equity"] if moves else 0.0
     hint = []
@@ -301,7 +356,7 @@ def analyze_response(pos: dict) -> dict:
         "result": {"hint": hint},
         "played": played,
         "diag": {
-            "plies_used": plies,
+            "plies_used": int(pos.get("plies", 2)), "engine_ply": plies,  # gnubg-scale (PHP gnubg_ply) + motor ply
             "response_ms": int((time.monotonic() - t0) * 1000),
         },
     }
@@ -454,6 +509,9 @@ _REVIEW_CUBE_MAX_SECONDS = 60.0
 _REVIEW_MF = (40, 0, 0.0)
 
 
+_LIVE_MAX_PLY = int(os.environ.get("TAVLATV_LIVE_MAX_PLY", "3"))
+
+
 def _engine_ply(gnubg_plies):
     """gnubg N-ply -> motor ply N+1. The motor counts XG-style (ply 1 = static eval) and its
     net only reads 'just-moved' positions right, so EVEN motor plies are off by a tempo
@@ -548,7 +606,7 @@ def _owner_code(cube_owner, mover):
 
 
 def _review_decision(xs, pos_points, bar, off, turn, dice, played_steps, match_len, plies,
-                     score, cube_val):
+                     score, cube_val, owner=0):
     """One checker decision -> LogEntry (gnubg _review_decision shape)."""
     entry = {
         "player": turn,
@@ -563,7 +621,8 @@ def _review_decision(xs, pos_points, bar, off, turn, dice, played_steps, match_l
         X, O = structured_to_own(pos)
         kw = {"mf": _REVIEW_MF} if hasattr(xs, "analyze_deep") else {}  # Rust bridge only
         moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True, **kw)
-        moves = _rank_moves(xs, moves, match_len, int(score.get(turn, 0)), int(score.get(opp, 0)), cube_val)
+        moves = _rank_moves(xs, moves, match_len, int(score.get(turn, 0)), int(score.get(opp, 0)), cube_val,
+                            owner, _cube_x(X, O))
     except Exception as e:  # noqa: BLE001 — gnubg parity: error on the entry, review goes on
         entry["error"] = str(e)
         return entry
@@ -619,7 +678,9 @@ def _review_cube(xs, pos_points, bar, off, decider, chosen, cube_val, cube_owner
         if match_len > 0 and not crawford:
             eq = _match_cube_equities(xs, r, match_len - sa, match_len - sb, cube_val)
         else:
-            eq = _money_cube_equities(float(r["cubeless"]), float(r["win"]))
+            # money (and Crawford): gnubg Cl2CfMoney triple — was a threshold proxy (ND=0.5 fixed)
+            # that blew money cube PR up (109077 white 362 vs gnubg 202).
+            eq = _money_cube_equities_cf(r, owner, _cube_x(X, O))
     except Exception as e:  # noqa: BLE001
         cube["error"] = str(e)
         return entry
@@ -749,7 +810,7 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
             if w != 15 or b != 15:
                 break  # corrupt .mat -> stop this game, keep prefix
             e = _review_decision(xs, pos["points"], pos["bar"], pos["off"], color, dice,
-                                 steps, match_len, eply, gscore, cube_val)
+                                 steps, match_len, eply, gscore, cube_val, _owner_code(cube_owner, color))
             e["pos"]["cube"] = {"value": cube_val, "owner": cube_owner}
             # Missed double (speed-gated like gnubg): only when mover may double and is ahead.
             if not first_move and not is_crawford and (cube_owner is None or cube_owner == color):
