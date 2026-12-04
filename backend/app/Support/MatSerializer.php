@@ -21,9 +21,10 @@ use RuntimeException;
  *              (tekrar parantezli), ham zar sırası, başlıksız, "Wins N point(s)" (çoğul), puan
  *              maç uzunluğuna KIRPILIR. BU ÇIKTI DEĞİŞMEMELİ — MatBuilderTest onu commit'li
  *              fixture (bot-match.mat) ile BYTE-BYTE karşılaştırır (luck regresyon kalkanı).
- *  - 'xg'    : Extreme Gammon uyumlu .mat (kullanıcı indirmesi). `; [Site ...]` başlığı, `bar->25`,
- *              `off->0`, tekrarlar açık (parantez yok), KANONİK zar (yüksek önce), oyun sonu
- *              numaralı iki-sütun "Losses/Wins X point", maç bitince "and the match".
+ *  - 'xg'    : Extreme Gammon uyumlu .mat (kullanıcı indirmesi). `; [Site ...]` başlığı, hamle
+ *              notasyonu gnubg GİBİ (`bar/20`, `6/off` — KEYWORD; eski `bar->25`/`off->0` XG'de
+ *              "invalid moves" veriyordu, DÜZELTİLDİ), tekrarlar açık (parantez yok), KANONİK zar
+ *              (yüksek önce), oyun sonu "Losses/Wins X point", maç bitince "and the match".
  *
  * OYUN MODELİ: her oyun ['acts' => Act[], 'outcome' => {winner,points}|null].
  *   Act = ['kind'=>'move'|'double'|'take'|'drop', 'player'=>'white'|'black', 'dice'=>int[]?, 'notation'=>string?]
@@ -352,7 +353,10 @@ class MatSerializer
         return implode(' ', $out);
     }
 
-    /** Tek token: "bar/20"->["25/20"], "8/3(2)"->["8/3","8/3"], "6/off"->["6/0"]; vuruş (*) korunur. */
+    /** Tek token: "bar/20"->["bar/20"], "8/3(2)"->["8/3","8/3"], "6/off"->["6/off"]; vuruş (*) korunur.
+     * XG hamle-notasyonu gnubg ile AYNI: 'bar'/'off' KEYWORD. (Eskiden bar->"25" off->"0" yapiliyordu
+     * -> XG "invalid moves" veriyordu; "25"/"0" pozisyon-kodudur, hamlede gecersiz.) Tek fark: XG
+     * tekrarlari ACIK yazar (parantez yok) -> "(n)" burada n token'a acilir. */
     private static function xgToken(string $tok): array
     {
         if (! preg_match('/^(.+?)(?:\((\d+)\))?$/', $tok, $m)) {
@@ -360,14 +364,7 @@ class MatSerializer
         }
         $path = $m[1];
         $n = isset($m[2]) && $m[2] !== '' ? (int) $m[2] : 1;
-        $conv = implode('/', array_map(function ($seg) {
-            $star = str_ends_with($seg, '*') ? '*' : '';
-            $core = $star ? substr($seg, 0, -1) : $seg;
-            $mapped = $core === 'bar' ? '25' : ($core === 'off' ? '0' : $core);
 
-            return $mapped.$star;
-        }, explode('/', $path)));
-
-        return array_fill(0, max(1, $n), $conv);
+        return array_fill(0, max(1, $n), $path);
     }
 }

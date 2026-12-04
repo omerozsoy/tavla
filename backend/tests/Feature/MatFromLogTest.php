@@ -44,7 +44,7 @@ class MatFromLogTest extends TestCase
         $this->assertStringContainsString('Wins 1 point and the match', $mat);
     }
 
-    public function test_bar_and_off_are_translated_to_xg_dialect(): void
+    public function test_bar_and_off_are_keywords_in_xg_dialect(): void
     {
         $turns = [
             ['g' => 1, 's' => 0, 'p' => 'W', 'd' => '5-3', 'm' => 'bar/20 6/3'],
@@ -53,12 +53,14 @@ class MatFromLogTest extends TestCase
         ];
         $mat = MatFromLog::build($turns, ['matchLength' => 3]);
 
-        $this->assertStringContainsString('25/20', $mat);   // bar -> 25
+        // XG hamle-notasyonu gnubg GİBİ 'bar'/'off' KEYWORD. (Eski bar->25/off->0 XG'de "invalid
+        // moves" veriyordu — "25"/"0" pozisyon-kodudur, hamlede geçersiz.)
+        $this->assertStringContainsString('bar/20', $mat);
         $this->assertStringContainsString('6/3', $mat);
-        $this->assertStringContainsString('2/0', $mat);     // off -> 0
-        $this->assertStringContainsString('1/0', $mat);
-        $this->assertStringNotContainsString('bar/', $mat);
-        $this->assertStringNotContainsString('/off', $mat);
+        $this->assertStringContainsString('2/off', $mat);
+        $this->assertStringContainsString('1/off', $mat);
+        $this->assertStringNotContainsString('25/20', $mat);  // bar artık 25 DEĞİL
+        $this->assertStringNotContainsString('2/0 ', $mat);   // off artık 0 DEĞİL
         // Mars = 2 puan, maç 3 puanlık -> henüz bitmedi -> "and the match" YOK.
         $this->assertStringContainsString('Wins 2 point', $mat);
         $this->assertStringNotContainsString('and the match', $mat);
