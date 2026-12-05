@@ -752,6 +752,7 @@ def _write_progress(key, done, total):
 
 _SIGN = {"white": 1, "black": -1}
 _REVIEW_CUBE_MAX_SECONDS = 60.0
+_REVIEW_CUBE_ESC_PLY = int(os.environ.get("TAVLATV_REVIEW_CUBE_ESC_PLY", "3"))  # 0 = off
 # gnubg _reviewmatch: "set evaluation movefilter N 0 40 0 0" (accept top 40). The live bot's
 # narrow filter (0,16,0.32) drops the real best move in review (856327 #24: loss .249 vs .057).
 _REVIEW_MF = (40, 0, 0.0)
@@ -1036,6 +1037,13 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
                 md = _review_cube(xs, p, bar, off, color, "no-double",
                                   cube_val, cube_owner, match_len, plies, gscore, is_crawford)
                 mc = md.get("cube") or {}
+                if (_REVIEW_CUBE_ESC_PLY > plies and mc.get("recommended") == "double"
+                        and (mc.get("loss") or 0.0) >= 0.001):
+                    # 2-ply over-penalises missed doubles vs XG (40 XG matches: 3.04 vs 1.37; at 3-ply
+                    # 1.39 vs 1.35). Full 3-ply cube = ~30x review time, so re-check only flagged ones.
+                    md = _review_cube(xs, p, bar, off, color, "no-double", cube_val, cube_owner,
+                                      match_len, _REVIEW_CUBE_ESC_PLY, gscore, is_crawford)
+                    mc = md.get("cube") or {}
                 if not (mc.get("recommended") == "double" and (mc.get("loss") or 0.0) >= 0.001):
                     md = None
         return e, md
