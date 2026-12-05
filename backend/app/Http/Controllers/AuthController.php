@@ -1930,6 +1930,10 @@ class AuthController extends Controller
         if ($hasMotor) {
             $cols[] = 'motor_pr';
         }
+        $hasMotorDec = Schema::hasColumn('match_results', 'motor_pr_decisions');
+        if ($hasMotorDec) {
+            $cols[] = 'motor_pr_decisions';
+        }
         if ($hasMotorSplit) {
             $cols = array_merge($cols, ['motor_checker_pr', 'motor_cube_pr']);
         }
@@ -2053,13 +2057,16 @@ class AuthController extends Controller
                 if ($hasMotor) {
                     $oppCols[] = 'motor_pr';
                 }
+                if ($hasMotorDec) {
+                    $oppCols[] = 'motor_pr_decisions';
+                }
                 if ($hasMotorSplit) {
                     $oppCols = array_merge($oppCols, ['motor_checker_pr', 'motor_cube_pr']);
                 }
                 MatchResult::whereIn('room_code', $codes)
                     ->where('user_id', '!=', $me->id)
                     ->get($oppCols)
-                    ->each(function ($r) use (&$oppLuckMwcByRoom, &$oppLuckEmgByRoom, &$oppLuckJokersByRoom, &$oppPrByRoom, &$oppRatingByRoom, $hasMwc, $hasEmg, $hasJokers, $hasGnubg, $hasGnubgSplit, $hasMotor, $hasMotorSplit) {
+                    ->each(function ($r) use (&$oppLuckMwcByRoom, &$oppLuckEmgByRoom, &$oppLuckJokersByRoom, &$oppPrByRoom, &$oppRatingByRoom, $hasMwc, $hasEmg, $hasJokers, $hasGnubg, $hasGnubgSplit, $hasMotor, $hasMotorSplit, $hasMotorDec) {
                         $oppRatingByRoom[$r->room_code] = [
                             'rating_after' => $r->rating_after !== null ? (int) $r->rating_after : null,
                             'delta' => ($r->rated && $r->delta !== null) ? (int) $r->delta : null,
@@ -2082,6 +2089,7 @@ class AuthController extends Controller
                                 'motor_pr' => $hasMotor ? $r->motor_pr : null,
                                 'motor_checker' => $hasMotorSplit ? $r->motor_checker_pr : null,
                                 'motor_cube' => $hasMotorSplit ? $r->motor_cube_pr : null,
+                                'motor_dec' => $hasMotorDec ? $r->motor_pr_decisions : null,
                             ];
                         }
                     });
@@ -2114,7 +2122,7 @@ class AuthController extends Controller
                 $hasOppJokers, $hasRoom, $hasLog, $hasGnubg, $hasGnubgSplit, $hasOppGnubg,
                 $hasOppGnubgSplit, $hasMotor, $hasMotorSplit, $hasMotorOpp, $hasMotorOppSplit,
                 $oppRatingByRoom, $oppLuckMwcByRoom, $oppLuckEmgByRoom, $oppLuckJokersByRoom,
-                $oppPrByRoom, $classicByRoom, $motorAdminIds
+                $oppPrByRoom, $classicByRoom, $motorAdminIds, $hasMotorDec
             ) {
                 // Per-maç: motor otoriter mi? (in-memory, DB sorgusu yok)
                 $isMotor = $m->motorAuthoritative($motorAdminIds);
@@ -2143,6 +2151,19 @@ class AuthController extends Controller
                 $displayedOppCubePr = $isMotor
                     ? ($oppEntry !== null ? $oppEntry['motor_cube'] : ($hasMotorOppSplit ? $m->motor_opponent_cube_pr : null))
                     : ($oppEntry !== null ? $oppEntry['cube'] : ($hasOppGnubgSplit ? $m->gnubg_opponent_cube_pr : null));
+                // MIN_PR_DECISIONS kapısı (motor): az kararlı maçta PR anlamsız -> "—" (gnubg yolu ile aynı kural).
+                // ponytail: pvb rakibin ayrı karar sayısı yok -> kendi sayımız kullanılır (kısa maçta ikisi de az).
+                if ($isMotor && $hasMotorDec) {
+                    $min = \App\Services\Analysis\AnalysisOrchestrator::MIN_PR_DECISIONS;
+                    $selfDec = $m->motor_pr_decisions;
+                    if ($selfDec !== null && $selfDec < $min) {
+                        $displayedPr = $displayedCheckerPr = $displayedCubePr = null;
+                    }
+                    $oppDec = $oppEntry !== null ? ($oppEntry['motor_dec'] ?? null) : $selfDec;
+                    if ($oppDec !== null && $oppDec < $min) {
+                        $displayedOppPr = $displayedOppCheckerPr = $displayedOppCubePr = null;
+                    }
+                }
 
                 return [
                 'id' => $m->id,

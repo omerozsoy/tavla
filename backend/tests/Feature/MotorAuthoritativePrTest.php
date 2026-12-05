@@ -82,6 +82,30 @@ class MotorAuthoritativePrTest extends TestCase
     }
 
     /**
+     * MIN_PR_DECISIONS kapısı: 6'dan az kararlı maçta motor PR "—" (null); yeterli kararda gösterilir.
+     */
+    public function test_motor_pr_hidden_below_min_decisions(): void
+    {
+        config(['gnubg.motor_authoritative' => 'admin']);
+
+        $admin = $this->admin('m');
+        foreach (['FEWRM' => 1, 'OKRM' => 12] as $room => $dec) {
+            $mr = MatchResult::create([
+                'user_id' => $admin->id, 'won' => true,
+                'opponent_rating' => 1500, 'rating_before' => 1500, 'rating_after' => 1500, 'delta' => 0,
+                'match_length' => 5, 'match_type' => 'match', 'room_code' => $room,
+            ]);
+            $mr->forceFill(['gnubg_pr' => 3.0, 'motor_pr' => 0.0, 'motor_pr_decisions' => $dec])->save();
+        }
+
+        Sanctum::actingAs($admin);
+        $rows = collect($this->getJson('/api/me/matches')->assertOk()->json('matches'));
+
+        $this->assertNull($rows->firstWhere('room_code', 'FEWRM')['gnubg_pr'], '1 karar -> PR yok');
+        $this->assertSame(0.0, (float) $rows->firstWhere('room_code', 'OKRM')['gnubg_pr'], '12 karar -> PR gösterilir');
+    }
+
+    /**
      * Bayrak=admin, motor_pr NULL bile olsa gnubg_pr'a DÜŞMEMELİ.
      */
     public function test_motor_null_does_not_fall_back_to_gnubg(): void
