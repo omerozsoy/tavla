@@ -386,6 +386,21 @@ def _met_flat(n, flag):
     return [mwc_need_exact(a, c, flag) if a and c else 0.0 for a in range(n + 1) for c in range(n + 1)]
 
 
+_CUBE_XG = os.environ.get("TAVLATV_CUBE_XG", "1") == "1"   # XG match cube model in the Rust leaf
+
+
+@functools.lru_cache(maxsize=64)
+def _price_flat(n):
+    """flat XG price table for the Rust XG cube leaf: [((a*(n+1)+b)*9+V)*4 ..+4] = prices_exact(a, b, V)."""
+    import tavlatv_analyze as _ta
+    out = []
+    for a in range(n + 1):
+        for b in range(n + 1):
+            for v in range(9):
+                out.extend(_ta.prices_exact(a, b, v) if v >= 1 else (1.0, 1.0, 1.0, 1.0))
+    return out
+
+
 def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
     """Recursive cubeful cube triple (doubler frame, same units as the Janowski-at-root triples).
     109077 redouble: gnubg 2-ply ND -.520 DT -1.328; root-Janowski -.542/-1.831; this -.549/-1.329."""
@@ -407,8 +422,12 @@ def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
                 na, nb, met, match_len, _MONEY_JACOBY)
         import tavlatv_rs
         both = getattr(tavlatv_rs, "cubeful_nd_dt", None)   # one traversal for both lines (same numbers)
+        kw = {"prices": _price_flat(match_len)} if (match and _CUBE_XG) else {}
         if both is not None:
-            (nd, win), (dt, _w) = both(*args, _CUBE_SCREEN)
+            try:
+                (nd, win), (dt, _w) = both(*args, _CUBE_SCREEN, **kw)
+            except TypeError:   # lib without the XG leaf -> gnubg leaf
+                (nd, win), (dt, _w) = both(*args, _CUBE_SCREEN)
         else:
             (nd, win), (dt, _w) = rs(*args, "nodouble", _CUBE_SCREEN), rs(*args, "doubletake", _CUBE_SCREEN)
     else:
