@@ -953,7 +953,46 @@ def _review_decision(xs, pos_points, bar, off, turn, dice, played_steps, match_l
     else:  # played not among engine candidates -> gnubg parity: notation from steps, loss unknown
         entry["notation"] = _steps_to_notation(turn, played_steps)
         entry["loss"] = 0.0
+    sa, sb = int(score.get(turn, 0)), int(score.get(opp, 0))
+    if (matched is not None and entry["loss"] > 0 and _CHK_REC_PLY > 0 and match_len > 0 and _CUBE_XG
+            and match_len - sa > 1 and match_len - sb > 1):
+        try:
+            rec = _chk_rec_loss(pos_points, bar, off, turn, cands[0]["steps"], matched["steps"],
+                                cube_val, owner, match_len, sa, sb)
+            if rec is not None:
+                entry["loss"] = rec
+        except Exception:  # noqa: BLE001 — keep the ranking loss
+            pass
     return entry
+
+
+# Checker loss = recursive XG-cubeful EMG of best vs played post-move positions (opponent on roll).
+# 40 XG matches, 1658 decisions: mean|loss-XG| .0123 -> .0105, small-loss over-penalty 8.74 -> 7.74
+# (XG 5.64); ~40 ms per penalised decision at 2 plies. 0 = ranking loss only.
+_CHK_REC_PLY = int(os.environ.get("TAVLATV_CHECKER_REC_PLY", "2"))
+
+
+def _chk_rec_loss(points, bar, off, turn, best_steps, played_steps, cube_val, owner, match_len, sa, sb):
+    import tavlatv_rs, met
+    from rust_bridge import own_to_physical
+    opp = "black" if turn == "white" else "white"
+    na, nb = match_len - sa, match_len - sb
+    oc = "" if owner == 0 else ("X" if owner == 1 else "O")      # X = mover, O = opponent (on roll)
+
+    def mover_mwc(steps):
+        pts, b = _apply_our_steps(points, bar, steps, turn)
+        Xo, Mo = structured_to_own({"points": pts, "bar": b, "turn": opp})
+        p = own_to_physical(Xo, Mo)
+        v, _ = tavlatv_rs.cubeful_eval(p["X"], p["O"], p["barX"], p["barO"], p["offX"], p["offO"], "O",
+                                       _CHK_REC_PLY, cube_val, oc, nb, na, _met_flat(match_len, 0), match_len,
+                                       False, "value", _CUBE_SCREEN, prices=_price_flat(match_len))
+        return 1.0 - v
+
+    mw = met.mwc_from_score(sa + cube_val, sb, match_len)
+    ml = met.mwc_from_score(sa, sb + cube_val, match_len)
+    if mw - ml <= 1e-9:
+        return None
+    return max(0.0, 2.0 * (mover_mwc(best_steps) - mover_mwc(played_steps)) / (mw - ml))
 
 
 def _review_cube(xs, pos_points, bar, off, decider, chosen, cube_val, cube_owner, match_len,
