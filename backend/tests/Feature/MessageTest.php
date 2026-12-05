@@ -30,6 +30,24 @@ class MessageTest extends TestCase
         ]);
     }
 
+    public function test_admin_cannot_be_blocked_and_old_block_does_not_stop_admin(): void
+    {
+        $user = $this->makeUser('us');
+        $admin = $this->makeUser('ad');
+        $admin->is_admin = true;
+        $admin->save();
+        $this->befriend($admin, $user);
+
+        Sanctum::actingAs($user);
+        $this->postJson("/api/messages/{$admin->id}/block")->assertStatus(422);
+        $this->assertDatabaseMissing('user_blocks', ['blocker_id' => $user->id, 'blocked_id' => $admin->id]);
+
+        // Eski (düzeltme öncesi) blok satırı yöneticinin mesajını engellememeli.
+        DB::table('user_blocks')->insert(['blocker_id' => $user->id, 'blocked_id' => $admin->id, 'created_at' => now()]);
+        Sanctum::actingAs($admin);
+        $this->postJson("/api/messages/{$user->id}", ['body' => 'merhaba'])->assertOk();
+    }
+
     public function test_system_account_cannot_be_blocked_but_normal_can(): void
     {
         $me = $this->makeUser('me');

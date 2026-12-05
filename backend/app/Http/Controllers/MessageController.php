@@ -79,13 +79,18 @@ class MessageController extends Controller
             return false;
         }
 
+        // Yöneticiyi hedef alan bloklar sayılmaz (block() artık reddediyor; bu, eski satırları da etkisiz kılar).
+        $admins = User::whereIn('id', [$a, $b])->where('is_admin', true)->pluck('id');
+
         return DB::table('user_blocks')
-            ->where(function ($q) use ($a, $b) {
-                $q->where('blocker_id', $a)->where('blocked_id', $b);
+            ->where(function ($w) use ($a, $b) {
+                $w->where(function ($q) use ($a, $b) {
+                    $q->where('blocker_id', $a)->where('blocked_id', $b);
+                })->orWhere(function ($q) use ($a, $b) {
+                    $q->where('blocker_id', $b)->where('blocked_id', $a);
+                });
             })
-            ->orWhere(function ($q) use ($a, $b) {
-                $q->where('blocker_id', $b)->where('blocked_id', $a);
-            })
+            ->whereNotIn('blocked_id', $admins)
             ->exists();
     }
 
@@ -583,6 +588,9 @@ class MessageController extends Controller
         // bu guard "engelle" yolunu da kapatır (frontend butonu da gizler, bu sunucu-tarafı kalkanıdır).
         if ($target->is_system ?? false) {
             return $this->fail('Tavla TV Yönetim hesabı engellenemez.', 422);
+        }
+        if ($target->is_admin) {
+            return $this->fail('Yönetici hesapları engellenemez.', 422);
         }
         if (Schema::hasTable('user_blocks')) {
             DB::table('user_blocks')->updateOrInsert(
