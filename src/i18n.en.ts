@@ -1480,7 +1480,7 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'tourn.keepPlaying': 'Keep playing',
   'tourn.wo': 'Walkover',
   'tourn.walkover': 'Opponent did not show — you win by walkover!',
-  'tourn.autoWinIn': 'If your opponent doesn’t connect within {n}s, you win by walkover.',
+  'tourn.autoWinIn': 'If your opponent doesn’t connect within {n}, you win by walkover.',
   'tourn.prize': 'Prize coins',
   'tourn.prizeLabel': 'Prize',
   'tourn.adminOnly': 'Only the admin can create tournaments. You can join open ones below.',

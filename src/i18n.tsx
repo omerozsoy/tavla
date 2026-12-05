@@ -1506,7 +1506,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'tourn.keepPlaying': 'Oyuna devam et',
   'tourn.wo': 'Hükmen',
   'tourn.walkover': 'Rakip gelmedi — maçı hükmen kazandın!',
-  'tourn.autoWinIn': 'Rakip {n} sn içinde bağlanmazsa hükmen kazanırsın.',
+  'tourn.autoWinIn': 'Rakip {n} içinde bağlanmazsa hükmen kazanırsın.',
   'tourn.prize': 'Ödül coin',
   'tourn.prizeLabel': 'Ödül',
   'tourn.adminOnly': 'Turnuvaları yalnızca yönetici oluşturabilir. Aşağıdan açık turnuvalara katılabilirsin.',

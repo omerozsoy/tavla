@@ -960,6 +960,8 @@ const OVER_TOTAL = CLOCK_PRESETS.normal.over
 // Arkadaş davet: /?ref=KOD ile gelen ziyaretçinin kodunu kayda kadar sakla (modül yüklenince bir kez).
 captureRef()
 
+const fmtMmSs = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+
 export default function App() {
   const { t, lang, setLang } = useT()
   // Rutbe esikleri (admin: Ayarlar > Rating Ayar) boot'ta sunucudan tazelenir; degisirse bu
@@ -2549,7 +2551,7 @@ export default function App() {
   const [botThinking, setBotThinking] = useState(false)
   // TURNUVA BEKLEME GERİ SAYIMI: maç ekranında (tahtada) rakibin bağlanması için 60sn sayaç.
   // Dolunca no-show effect'i (tournamentNoShow) hükmen kazandırır. Yalnız görsel; otorite sunucuda.
-  const [tournWaitSec, setTournWaitSec] = useState(60)
+  const [tournWaitSec, setTournWaitSec] = useState<number | null>(null)
   // ONLINE AKICILIK: insan maçında (bot değil) aksiyon SUNUCU yanıtını bekler; optimistik yerel
   // uygulama yoktur. Yanıt gelene kadar butonu "Gönderiliyor…/Atılıyor…"a çevirip DISABLE ederek
   // (a) donuk his yerine ilerleme göster, (b) sabırsız tekrar-basışı (moveInFlightRef zaten yutar
@@ -5745,61 +5747,54 @@ export default function App() {
     return () => window.clearTimeout(id)
   }, [hasActiveGameForMem, online, room?.status, analyzerOpen])
 
-  // ---- Turnuva maci: rakip 1dk icinde GELMEZSE hukmen (walkover) kazan ----
-  // Yalniz bekleyen (status='waiting') turnuva macinda calisir; opponent odaya girince
-  // status 'playing' olur -> effect cleanup timer'i iptal eder. Sunucu 60sn esigini +
-  // rakibin gercekten girmedigini (slot token bos) DOGRULAR (istemci saati otoriter degil).
-  // TEK ATIS DEGIL (1521/7XXVB kok cozumu): ilk deneme 65sn'de, sonra hukmen TUTANA ya da
-  // rakip gelip status degisene (effect cleanup) kadar her 8sn'de TEKRAR dene. Tek atis sunucu
-  // tarafindan reddedilince (saat marji "sure dolmadi" / rakip token gecici dolu) eskiden
-  // .catch() sessizce yutup bir daha denemiyordu -> oyuncu sonsuza dek bekliyordu. Retry ile
-  // sart olusan ilk anda (60sn gecti + rakip hic girmedi) hukmen yazilir.
+  // ---- Turnuva maci: rakip bekleme suresinde GELMEZSE hukmen (walkover) kazan + geri sayim ----
+  // Yalniz bekleyen (status='waiting') turnuva macinda calisir; rakip girince status 'playing'
+  // olur -> cleanup. Bekleme suresi SUNUCUDA (eleme match_stall_minutes=3dk, Swiss arrive_minutes=
+  // 5dk; oda created_at'ten). Eskiden istemci sabit 60sn sayiyordu -> sayac 0'da kalip 2dk "bozuk"
+  // gorunuyordu. Artik ilk deneme HEMEN: sunucu 422 + wait_left doner -> sayac ondan sayar, sonraki
+  // deneme sure dolunca. Reddedilirse (saat marji / rakip token gecici dolu) 8sn'de bir TEKRAR dene
+  // (1521/7XXVB: tek atis yutulunca oyuncu sonsuza dek bekliyordu).
   useEffect(() => {
     const tm = tournMatchRef.current
+    setTournWaitSec(null)
     if (!online || !tm || room?.status !== 'waiting' || !room?.code) return
     let inFlight = false
     let done = false
-    let iv = 0
+    let next = 0
+    let deadline = 0
+    const tick = window.setInterval(() => {
+      if (deadline) setTournWaitSec(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
+    }, 1000)
     const attempt = () => {
       if (inFlight || done) return // ayni anda tek istek; tutunca dur
       inFlight = true
+      let delay = 8000
       tournamentNoShow(tm.tid, tm.matchKey)
         .then(() => {
           done = true
           notify.success(t('tourn.walkover'))
           handleLeaveRoom()
         })
-        .catch(() => {
-          // rakip henuz girmedi / sure dolmadi -> sonraki denemeyi bekle (sessiz)
+        .catch((e) => {
+          // sure dolmadi -> sunucunun kalan suresiyle sayaci esitle, o an tekrar dene
+          const left = Number((e as { data?: { wait_left?: unknown } })?.data?.wait_left)
+          if (left > 0) {
+            deadline = Date.now() + left * 1000
+            setTournWaitSec(left)
+            delay = left * 1000 + 1500
+          }
         })
         .finally(() => {
           inFlight = false
+          if (!done) next = window.setTimeout(attempt, delay)
         })
     }
-    const first = window.setTimeout(() => {
-      attempt() // ilk deneme: 60sn sunucu esigi + ag payi
-      iv = window.setInterval(attempt, 8000) // biri tutana/status degisene kadar tekrar dene
-    }, 65000)
+    attempt()
     return () => {
-      window.clearTimeout(first)
-      window.clearInterval(iv)
+      done = true
+      window.clearTimeout(next)
+      window.clearInterval(tick)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [online, room?.status, room?.code])
-
-  // ---- Turnuva bekleme: maç ekranındaki 60sn geri sayımı (görsel; yukarıdaki no-show hükmen verir)
-  useEffect(() => {
-    const tm = tournMatchRef.current
-    if (!online || !tm || room?.status !== 'waiting' || !room?.code) {
-      setTournWaitSec(60)
-      return
-    }
-    const started = Date.now()
-    setTournWaitSec(60)
-    const id = window.setInterval(() => {
-      setTournWaitSec(Math.max(0, 60 - Math.floor((Date.now() - started) / 1000)))
-    }, 1000)
-    return () => window.clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online, room?.status, room?.code])
 
@@ -13058,9 +13053,9 @@ export default function App() {
             <span className="tourn-wait-spin" aria-hidden="true" />
             <div className="tourn-wait-txt">
               <strong>{t('mp.tournWaiting')}</strong>
-              <span>{t('tourn.autoWinIn', { n: tournWaitSec })}</span>
+              {tournWaitSec != null && <span>{t('tourn.autoWinIn', { n: fmtMmSs(tournWaitSec) })}</span>}
             </div>
-            <span className="tourn-wait-count tnum">{tournWaitSec}</span>
+            {tournWaitSec != null && <span className="tourn-wait-count tnum">{fmtMmSs(tournWaitSec)}</span>}
           </div>
         )}
         {/* Maç ID (sol üst): oynanan maçın kimliği — admin panelde bu ID ile bulunur.

@@ -63,17 +63,21 @@ class TournamentNoShowTest extends TestCase
             ->assertOk()->json('code');
         $this->postJson("/api/rooms/{$code}/enter", ['token' => 'tokA', 'name' => 'A'])->assertOk();
 
-        // Sure DOLMADAN: hukmen reddedilir (ikinci oyuncu hala gelebilir).
-        $this->postJson("/api/tournaments/{$t->id}/no-show", ['match' => 'm0', 'token' => 'tokA'])
-            ->assertStatus(422);
+        // Sure DOLMADAN: hukmen reddedilir (ikinci oyuncu hala gelebilir). wait_left = istemci
+        // geri sayiminin kaynagi (3 dk pencere, oda yeni acildi -> ~180 sn).
+        $left = $this->postJson("/api/tournaments/{$t->id}/no-show", ['match' => 'm0', 'token' => 'tokA'])
+            ->assertStatus(422)->json('wait_left');
+        $this->assertGreaterThanOrEqual(175, $left);
+        $this->assertLessThanOrEqual(180, $left);
 
         // REGRESYON (eserylmz): oda 2 dk once acilmis ama varis penceresi (3 dk) DOLMAMIS -> hukmen YOK.
         // Eski sabit-60sn kodu burada walkover verip rakibi "oynamadan forfeit" ediyordu.
         $early = Room::where('code', $code)->first();
         $early->created_at = now()->subMinutes(2);
         $early->save();
-        $this->postJson("/api/tournaments/{$t->id}/no-show", ['match' => 'm0', 'token' => 'tokA'])
-            ->assertStatus(422);
+        $left = $this->postJson("/api/tournaments/{$t->id}/no-show", ['match' => 'm0', 'token' => 'tokA'])
+            ->assertStatus(422)->json('wait_left');
+        $this->assertEqualsWithDelta(60, $left, 3);
 
         // Odayi varis penceresinin OTESINE it (3 dk doldu).
         $room = Room::where('code', $code)->first();
