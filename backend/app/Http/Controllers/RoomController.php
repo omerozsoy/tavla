@@ -4890,23 +4890,45 @@ class RoomController extends Controller
      */
     private function botRespondToOffer(string $code, array $snap): JsonResponse
     {
-        $decision = 'take';
-        try {
-            $decision = app(BotMoveService::class)->chooseCube($snap['state'], $snap['sm'], 'respond', $snap['level'], $snap['uid']);
-        } catch (\Throwable $e) {
+        for ($attempt = 0; ; $attempt++) {
             $decision = 'take';
-        }
+            try {
+                $decision = app(BotMoveService::class)->chooseCube($snap['state'], $snap['sm'], 'respond', $snap['level'], $snap['uid']);
+            } catch (\Throwable $e) {
+                $decision = 'take';
+            }
 
-        return DB::transaction(function () use ($code, $snap, $decision) {
+            $out = $this->applyBotOfferResponse($code, $snap, $decision, $attempt >= 2);
+            if ($out instanceof JsonResponse) {
+                return $out;
+            }
+            $snap = $out; // oda değişti, teklif hâlâ bekliyor -> güncel görüntüyle kilit dışında yeniden sor
+        }
+    }
+
+    /**
+     * botRespondToOffer'ın kısa-kilit uygulama fazı. Görüntü bayatsa ve $forceTake=false ise UYGULAMAZ,
+     * yeni görüntüyü (array) döner. ponytail: 2 yeniden sorgudan sonra hâlâ değişiyorsa gnubg-yok
+     * yedeğiyle aynı güvenli TAKE (teklif ORPHAN kalmasın).
+     */
+    private function applyBotOfferResponse(string $code, array $snap, string $decision, bool $forceTake): JsonResponse|array
+    {
+        return DB::transaction(function () use ($code, $snap, $decision, $forceTake) {
             $room = Room::where('code', strtoupper($code))->lockForUpdate()->first();
             $sm = $room && is_array($room->server_match) ? $room->server_match : null;
             if (! $room || ! $sm || ! empty($sm['done']) || ($sm['cube']['pending'] ?? null) !== 'white') {
                 // Teklif artık beklemiyor (pes/süre/başka yanıt) -> bayat kararı UYGULAMA; güncel durumu dön.
                 return response()->json(['match' => $room?->server_match, 'version' => (int) $room?->server_version]);
             }
-            if (! hash_equals($snap['key'], $this->botDecisionKey($room))) {
-                // ponytail: teklif hâlâ bekliyor ama oda değişmiş (pratikte olmaz) -> gnubg kararı bayat;
-                // yeniden sorgu yerine gnubg-yok yedeğiyle aynı güvenli TAKE (teklif ORPHAN kalmasın).
+            $key = $this->botDecisionKey($room);
+            if (! hash_equals($snap['key'], $key)) {
+                if (! $forceTake) {
+                    return [
+                        'key' => $key,
+                        'state' => is_array($room->server_state) ? $room->server_state : [], 'sm' => $sm,
+                        'level' => (int) ($room->bot_level ?? 10), 'uid' => $room->p1_user_id,
+                    ];
+                }
                 $decision = 'take';
             }
             $cube = $this->cubeOf($room);
@@ -5484,8 +5506,23 @@ class RoomController extends Controller
                 ? []
                 : $bot->chooseSteps($snap['rollState'], $snap['sm'], $snap['level'], $snap['uid']);
 
+            // Botun seçimini de validator DOĞRULAR (bot bile "istemci" gibi denetlenir) — KİLİT DIŞINDA,
+            // görüntü tahtası (rollState = faz C'de atılacak zarla dolu tur-başı) üzerinde. Faz C anahtar
+            // eşleşmesi durumun AYNEN aynı olduğunu garanti eder -> sonuç orada da geçerli.
+            $result = null;
+            if ($cubeDecision !== 'double') {
+                $result = $validator->validate($snap['rollState'], array_values($steps));
+                if (! empty($result['unreachable'])) {
+                    throw new BotUnavailableException('validator-unreachable');
+                }
+                if (empty($result['valid']) || empty($result['state'])) {
+                    // Bot yasadışı seçti (olmamalı) -> güvenli taraf: duraklat (zar atılmadı, durum aynen).
+                    throw new BotUnavailableException('bot-move-invalid');
+                }
+            }
+
             // FAZ C — kısa kilit: görüntü hâlâ güncelse uygula.
-            $out = DB::transaction(function () use ($code, $dice, $validator, $snap, $cubeDecision, $steps) {
+            $out = DB::transaction(function () use ($code, $dice, $snap, $cubeDecision, $steps, $result) {
                 $room = Room::where('code', $code)->lockForUpdate()->first();
                 if (! $room || ! $room->bot) {
                     return ['stop' => true];
@@ -5534,17 +5571,7 @@ class RoomController extends Controller
                 }
                 $rollState = $state; // istemci reconstruct'ı için: bot dice DOLU tur-başı tahtası
 
-                // Botun seçimini de validator DOĞRULAR (bot bile "istemci" gibi denetlenir).
-                $result = $validator->validate($state, array_values($steps));
-                if (! empty($result['unreachable'])) {
-                    throw new BotUnavailableException('validator-unreachable');
-                }
-                if (empty($result['valid']) || empty($result['state'])) {
-                    // Bot yasadışı seçti (olmamalı) -> güvenli taraf: duraklat.
-                    throw new BotUnavailableException('bot-move-invalid');
-                }
-
-                $new = $result['state'];
+                $new = $result['state']; // faz B'de kilitsiz doğrulandı (anahtar eşleşti -> aynı durum)
                 $winner = Backgammon::winner($new);
                 // SUNUCU-OTORİTER BOT HAMLE KAYDI (tur sayacı ARTMADAN; pos = tur-başı zar-dolu tahta).
                 $this->recordAction($room, [

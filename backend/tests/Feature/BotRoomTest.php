@@ -695,7 +695,7 @@ class BotRoomTest extends TestCase
             ->assertJsonPath('bot.0.state.turn', 'white');
 
         $this->assertSame($base, $engineLevel, 'motor çağrısı açık transaction/oda kilidi içinde olmamalı');
-        $this->assertSame($base + 1, $validatorLevel, 'uygulama yine kilitli tx içinde (ölçüm ayırt ediyor)');
+        $this->assertSame($base, $validatorLevel, 'validator HTTP çağrısı da oda kilidi dışında olmalı');
     }
 
     public function test_stale_bot_decision_is_not_applied_after_resign(): void
@@ -722,7 +722,7 @@ class BotRoomTest extends TestCase
 
         $res = $this->postJson('/api/rooms/BOTAA/bot', ['token' => 'human-tok'])->assertOk();
         $this->assertSame([], $res->json('bot'));
-        $this->assertSame(0, $validatorCalls);
+        $this->assertSame(1, $validatorCalls); // kilitsiz doğrulandı ama sonuç faz C'de ATILDI
 
         $room = Room::where('code', 'BOTAA')->first();
         $this->assertSame('black', $room->server_state['turn']);      // bot hamlesi uygulanmadı
@@ -789,6 +789,35 @@ class BotRoomTest extends TestCase
 
         $room = Room::where('code', 'BOTCU')->first();
         $this->assertSame(0, (int) $room->server_match['score']['white']); // drop UYGULANMADI
+        $this->assertSame(1, (int) $room->server_match['cube']['value']);
+    }
+
+    public function test_stale_bot_cube_response_is_recomputed(): void
+    {
+        $calls = 0;
+        config()->set('gnubg.url', 'http://gnubg.test');
+        // 1. gnubg yanıtı sırasında oda değişir (teklif hâlâ bekliyor) -> 'take' bayat, ATILMALI;
+        // motor güncel görüntüyle yeniden sorulur, 2. yanıt ('drop') uygulanır (kör TAKE değil).
+        Http::fake(['gnubg.test/analyze' => function () use (&$calls) {
+            $calls++;
+            if ($calls === 1) {
+                $room = Room::where('code', 'BOTCU')->first();
+                $room->server_version = (int) $room->server_version + 1;
+                $room->save();
+
+                return Http::response(['cube' => ['proper' => 'Double, take']]);
+            }
+
+            return Http::response(['cube' => ['proper' => 'Double, pass']]);
+        }]);
+        $this->cubeRoom('white');
+
+        $res = $this->command('BOTCU', 'human-tok', '/api/rooms/BOTCU/cube/offer')->assertOk();
+        $this->assertSame(2, $calls);
+        $res->assertJsonPath('bot_cube', 'drop');
+
+        $room = Room::where('code', 'BOTCU')->first();
+        $this->assertSame(1, (int) $room->server_match['score']['white']);
         $this->assertSame(1, (int) $room->server_match['cube']['value']);
     }
 }
