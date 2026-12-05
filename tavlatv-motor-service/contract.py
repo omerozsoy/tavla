@@ -387,6 +387,7 @@ def _met_flat(n, flag):
 
 
 _CUBE_XG = os.environ.get("TAVLATV_CUBE_XG", "1") == "1"   # XG match cube model in the Rust leaf
+_REVIEW_CUBE_XG_PLY = int(os.environ.get("TAVLATV_REVIEW_CUBE_XG_PLY", "3"))
 
 
 @functools.lru_cache(maxsize=64)
@@ -977,7 +978,10 @@ def _review_cube(xs, pos_points, bar, off, decider, chosen, cube_val, cube_owner
         X, O = structured_to_own({"points": pos_points, "bar": bar, "turn": mover})
         owner = _owner_code(cube_owner, mover)
         recursive = plies > 0 and _CUBE_RECURSIVE and hasattr(xs, "analyze_deep") and not (match_len > 0 and crawford)
-        eq = _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, plies) if recursive else None
+        # XG cube model: 3-ply matches XG level 3 (ND .0003 / DT .0012 median, 40 positions) at 0.05s;
+        # 2-ply swings on the even ply (m7 redouble DT -.99 vs XG -.75).
+        cply = max(plies, _REVIEW_CUBE_XG_PLY) if (match_len > 0 and _CUBE_XG) else plies
+        eq = _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, cply) if recursive else None
         win = eq.pop("win", None) if eq else None
         if win is not None:   # Rust recursion also gave the cubeless win along its moves (no 2nd search)
             r = {"win": win, "cube_decision": _cube_decision(eq)}
@@ -1077,7 +1081,8 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
                 md = _review_cube(xs, p, bar, off, color, "no-double",
                                   cube_val, cube_owner, match_len, plies, gscore, is_crawford)
                 mc = md.get("cube") or {}
-                if (_REVIEW_CUBE_ESC_PLY > plies and mc.get("recommended") == "double"
+                if (_REVIEW_CUBE_ESC_PLY > plies and not (match_len > 0 and _CUBE_XG)
+                        and mc.get("recommended") == "double"
                         and (mc.get("loss") or 0.0) >= 0.001):
                     # 2-ply over-penalises missed doubles vs XG (40 XG matches: 3.04 vs 1.37; at 3-ply
                     # 1.39 vs 1.35). Full 3-ply cube = ~30x review time, so re-check only flagged ones.
