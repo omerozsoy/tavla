@@ -26,6 +26,26 @@ class PrCubeShieldTest extends TestCase
         return $log;
     }
 
+    /** Yeni motor yolu: küp kaybı/sayılma MOTORUN değeri (X1: double vs gerçek take = 0), gnubg cubeLoss değil. */
+    public function test_engine_cube_uses_motor_loss_and_counts(): void
+    {
+        $orch = app(AnalysisOrchestrator::class);
+        $eq = ['noDouble' => 1.125, 'doubleTake' => 2.075, 'doublePass' => 1.0];
+        $log = [
+            // gnubg formülü: double vs min(DT,DP)=1.0 -> 0.125 kayıp; motor (rakip take etti) -> 0
+            ['player' => 'white', 'countsForPR' => true, 'loss' => 0.0, 'cube' => ['chosen' => 'double', 'loss' => 0.0, 'equities' => $eq]],
+            // motor saymadığı küp kaydı (countsForPR yok) -> karar değil
+            ['player' => 'white', 'loss' => 0.3, 'cube' => ['chosen' => 'no-double', 'loss' => 0.3, 'equities' => $eq]],
+        ];
+        $gnubg = $orch->prFromReviewLog($log, 'white');
+        $this->assertSame(2, $gnubg['cube_decisions']);
+        $this->assertGreaterThan(0.1, $gnubg['equity_lost']);
+
+        $motor = $orch->prFromReviewLog($log, 'white', 3, true);
+        $this->assertSame(1, $motor['cube_decisions']);
+        $this->assertEqualsWithDelta(0.0, $motor['equity_lost'], 1e-9);
+    }
+
     public function test_overall_pr_is_pooled_checker_plus_cube(): void
     {
         $orch = app(AnalysisOrchestrator::class);

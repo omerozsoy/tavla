@@ -95,8 +95,8 @@ class MotorShadowPrJob implements ShouldQueue
                 }
 
                 $oppHc = $hc === 'white' ? 'black' : 'white';
-                $self = $orchestrator->prFromReviewLog($log, $hc, (int) $mr->match_length);
-                $opp = $orchestrator->prFromReviewLog($log, $oppHc, (int) $mr->match_length);
+                $self = $orchestrator->prFromReviewLog($log, $hc, (int) $mr->match_length, true);
+                $opp = $orchestrator->prFromReviewLog($log, $oppHc, (int) $mr->match_length, true);
 
                 $upd = [
                     'motor_pr' => $self['pr'],

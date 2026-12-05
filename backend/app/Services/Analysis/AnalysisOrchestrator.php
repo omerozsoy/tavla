@@ -353,9 +353,10 @@ class AnalysisOrchestrator
      *
      * @param  array  $reviewLog  gnubg_review['log'] dizisi
      * @param  string  $player  'white'|'black'
+     * @param  bool  $engineCube  true = yeni motor logu: küp kaybı/sayılma motorun kendi değerinden
      * @return array{pr:float,checker_pr:?float,cube_pr:?float,equity_lost:float,decisions:int,checker_decisions:int,cube_decisions:int}
      */
-    public function prFromReviewLog(array $reviewLog, string $player, int $matchLength = 0): array
+    public function prFromReviewLog(array $reviewLog, string $player, int $matchLength = 0, bool $engineCube = false): array
     {
         $chkLoss = 0.0;
         $chkDec = 0;
@@ -380,7 +381,16 @@ class AnalysisOrchestrator
                     || abs($nd) > self::CUBE_EQ_SANE || abs($dt) > self::CUBE_EQ_SANE || abs($dp) > self::CUBE_EQ_SANE) {
                     continue;
                 }
-                [$lv, $counts] = $this->cubeLoss((string) $e['cube']['chosen'], $nd, $dt, $dp);
+                if ($engineCube) {
+                    // YENİ MOTOR: küp kaybı + "sayılır mı" kararı MOTORUN KENDİSİNDEN (XG kuralı: double
+                    // hatası rakibin GERÇEK yanıtına göre, bariz kararlar motor tarafından elenir).
+                    // gnubg dönemi cubeLoss() yeniden-hesabı motor yoluna KARIŞMAZ (kullanıcı direktifi).
+                    $lv = (float) ($e['cube']['loss'] ?? $e['loss'] ?? 0);
+                    $counts = ! empty($e['countsForPR']) && is_finite($lv);
+                    $lv = max(0.0, $lv);
+                } else {
+                    [$lv, $counts] = $this->cubeLoss((string) $e['cube']['chosen'], $nd, $dt, $dp);
+                }
                 $lv = min($lv, self::CUBE_LOSS_MAX); // defansif tavan (gerçek kayıp <~1.5)
                 if ($counts) {
                     $cubeLossSum += $lv;
