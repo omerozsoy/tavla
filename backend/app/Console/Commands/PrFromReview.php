@@ -74,8 +74,8 @@ class PrFromReview extends Command
 
                 continue;
             }
-            $self = $orch->prFromReviewLog($log, $hc);
-            $opp = $orch->prFromReviewLog($log, $hc === 'white' ? 'black' : 'white');
+            $self = $orch->prFromReviewLog($log, $hc, (int) $r->match_length);
+            $opp = $orch->prFromReviewLog($log, $hc === 'white' ? 'black' : 'white', (int) $r->match_length);
 
             // SAHTE-0 KALKANI (AnalyzeMatchPrJob ile AYNI konvansiyon): skorlanan karar yoksa (decisions=0)
             // PR TANIMSIZ -> null. round(0)=0 YAZMA; yoksa 81/88 meşru "—" satırı sahte 0'a dönüp bozulur.

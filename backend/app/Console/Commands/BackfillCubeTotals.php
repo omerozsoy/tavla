@@ -35,7 +35,7 @@ class BackfillCubeTotals extends Command
 
                     continue;
                 }
-                $self = $orch->prFromReviewLog($log, $hc);
+                $self = $orch->prFromReviewLog($log, $hc, (int) $r->match_length);
                 MatchResult::where('id', $r->id)->update([
                     'cube_equity_lost' => round((float) ($self['cube_equity_lost'] ?? 0), 4),
                     'cube_decisions' => (int) ($self['cube_decisions'] ?? 0),

@@ -51,7 +51,7 @@ class MotorShadowPrJobTest extends TestCase
             'rating_before' => 1500,
             'rating_after' => 1516,
             'delta' => 16,
-            'match_length' => 1,
+            'match_length' => 5,
             'match_type' => 'coin',
             'room_code' => $room,
             'stake' => 100,

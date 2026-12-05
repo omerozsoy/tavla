@@ -40,7 +40,7 @@ class AnalyzeMatchSnowieJobTest extends TestCase
         {
             public function __construct(private array $p0, private ?array $p1) {}
 
-            public function snowieFromAnalyze(?array $res, int $minCubeDecisions = 1): ?array
+            public function snowieFromAnalyze(?array $res, int $minCubeDecisions = 1, int $matchLength = 0): ?array
             {
                 return [$this->p0, $this->p1];
             }

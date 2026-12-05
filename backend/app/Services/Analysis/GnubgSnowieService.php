@@ -102,7 +102,7 @@ class GnubgSnowieService
      * @param  array|null  $res  GnuBgClient::analyzeMatch() dönüşü (players + statistics_match)
      * @return array|null  [0=>p0, 1=>p1] her biri {pr,checker_pr,cube_pr,cube_decisions} | null (çöp/yok)
      */
-    public function snowieFromAnalyze(?array $res, int $minCubeDecisions = 1): ?array
+    public function snowieFromAnalyze(?array $res, int $minCubeDecisions = 1, int $matchLength = 0): ?array
     {
         if (! is_array($res) || empty($res['ok'])) {
             return null;
@@ -181,7 +181,8 @@ class GnubgSnowieService
                 continue;
             }
             $pr = ($emgOk && $snowiePr !== null) ? min($emgPr, $snowiePr) : ($emgOk ? $emgPr : $snowiePr);
-            $pr = min($pr, 100.0); // XG PR'ı 100'de CAP'ler (maç 7669 KUPABEYİ: XG 100.00 vs gnubg 190.9)
+            $k = AnalysisOrchestrator::onePointFactor($matchLength); // XG: 1-puanlık maçta hata ×1.5
+            $pr = min($pr * $k, 100.0); // XG PR'ı 100'de CAP'ler (maç 7669 KUPABEYİ: XG 100.00 vs gnubg 190.9)
             if ($pr <= 0) {
                 $out[$i] = null;
 
@@ -198,8 +199,8 @@ class GnubgSnowieService
                 'checker_pr' => $checkerPr,
                 'cube_pr' => $cubePr,
                 'cube_decisions' => $cubeDec[$i], // "close or actual" (küp kariyeri + MIN kapısı)
-                'cube_equity_lost' => $ue !== null ? round($ue, 4) : null, // küp err EMG (kariyer küp PR için)
-                'equity_lost' => $ov !== null ? round($ov, 4) : null, // kariyer için (overall err EMG)
+                'cube_equity_lost' => $ue !== null ? round($ue * $k, 4) : null, // küp err EMG (kariyer küp PR için)
+                'equity_lost' => $ov !== null ? round($ov * $k, 4) : null, // kariyer için (overall err EMG)
                 // KARİYER AĞIRLIĞI (dec): Snowie paydasında TUT (CareerPrService SCALE=1000 ile tutarlı;
                 // ağırlık ölçeği matçlar arası sabit kalsın). Snowie yoksa EMG paydası / parse fallback.
                 'decisions' => ($snowieRaw > 0) ? (int) round(($ov ?? 0) * 1000 / $snowieRaw)

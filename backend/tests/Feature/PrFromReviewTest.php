@@ -65,4 +65,16 @@ class PrFromReviewTest extends TestCase
         $this->assertEqualsWithDelta(0.0, $r['equity_lost'], 1e-6); // doğru take -> 0 kayıp
         $this->assertEqualsWithDelta(0.0, $r['cube_pr'], 1e-6);
     }
+
+    public function test_one_point_match_scales_loss_by_xg_factor(): void
+    {
+        // XG yardım "Performance" §6a: 1-puanlık maçta her hata ×1.5; karar sayısı DEĞİŞMEZ.
+        $log = [['player' => 'white', 'dice' => [3, 1], 'loss' => 0.1, 'cands' => [['equity' => 0.5], ['equity' => 0.3]]]];
+        $one = $this->orch()->prFromReviewLog($log, 'white', 1);
+        $this->assertEqualsWithDelta(75.0, $one['pr'], 1e-6);
+        $this->assertEqualsWithDelta(0.15, $one['equity_lost'], 1e-9);
+        $this->assertSame(1, $one['decisions']);
+        $this->assertEqualsWithDelta(50.0, $this->orch()->prFromReviewLog($log, 'white', 5)['pr'], 1e-6);
+        $this->assertEqualsWithDelta(50.0, $this->orch()->prFromReviewLog($log, 'white')['pr'], 1e-6);
+    }
 }

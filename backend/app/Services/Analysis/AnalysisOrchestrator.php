@@ -29,6 +29,16 @@ class AnalysisOrchestrator
     // NOT: kariyer/profil küp PR AYRI eşik kullanır (CareerPrService::MIN_CAREER_CUBE_DECISIONS=25).
     public const MIN_CUBE_DECISIONS = 1;
 
+    /**
+     * XG 1-PUANLIK MAÇ KATSAYISI (XG yardım "Performance" §6a): 1-puanlık maçta HER hata ×1.5 sayılır
+     * (PR ve equity kaybı; karar sayısı değişmez). Diğer tüm maçlar ×1. Kaynak: eXtremeGammon2.chm
+     * help/Performance.htm — 2026-09-11'de "XG ölçeklemez" diye kaldırılmıştı, YANLIŞTI.
+     */
+    public static function onePointFactor(int $matchLength): float
+    {
+        return $matchLength === 1 ? 1.5 : 1.0;
+    }
+
     // ÇÖP KALKANI: gnubg bazı küp pozisyonlarında (bozuk/uç konum) makul-dışı equity döndürüp
     // cube PR'ı milyonlara şişiriyordu (maç 778: cube_pr 33.333.136, gnubg_pr 9.090.878). Küp
     // equity'si gerçekte [-3,+3] (backgammon = 3× tekli); bu aralık dışı / NaN / sonsuz = BOZUK
@@ -345,7 +355,7 @@ class AnalysisOrchestrator
      * @param  string  $player  'white'|'black'
      * @return array{pr:float,checker_pr:?float,cube_pr:?float,equity_lost:float,decisions:int,checker_decisions:int,cube_decisions:int}
      */
-    public function prFromReviewLog(array $reviewLog, string $player): array
+    public function prFromReviewLog(array $reviewLog, string $player, int $matchLength = 0): array
     {
         $chkLoss = 0.0;
         $chkDec = 0;
@@ -405,6 +415,9 @@ class AnalysisOrchestrator
         // + checker_pr/cube_pr GÖSTERİM alanları korunur; cube_pr ≥MIN_CUBE_DECISIONS gate'i yalnız
         // GÖSTERİMİ susturur (küp kaybı overall havuzuna daima girer). MIN_PR_DECISIONS gate'i (maç-sonu
         // "—") çağıran katmanda havuz karar sayısına bakar.
+        $k = self::onePointFactor($matchLength); // XG: 1-puanlık maçta hata ×1.5
+        $chkLoss *= $k;
+        $cubeLossSum *= $k;
         $poolLoss = $chkLoss + $cubeLossSum;
         $poolDec = $chkDec + $cubeDec;
 

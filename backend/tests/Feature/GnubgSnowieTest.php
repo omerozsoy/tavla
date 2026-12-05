@@ -96,6 +96,12 @@ class GnubgSnowieTest extends TestCase
         TXT;
         $r2 = $svc->snowieFromAnalyze(['ok' => true, 'players' => [['snowieErrorRate' => 14.7], ['snowieErrorRate' => 14.7]], 'statistics_match' => $text2], 1);
         $this->assertEqualsWithDelta(14.7, $r2[0]['pr'], 0.1, 'EMG 21.87 şişik -> Snowie 14.7 tavanı seçilmeli');
+
+        // XG 1-puanlık ×1.5: aynı istatistik 1-puanlık maçta PR/kayıp ×1.5, kariyer karar ağırlığı aynı.
+        $r1 = $svc->snowieFromAnalyze($res, 1, 1);
+        $this->assertEqualsWithDelta($r[1]['pr'] * 1.5, $r1[1]['pr'], 0.02);
+        $this->assertEqualsWithDelta($r[1]['equity_lost'] * 1.5, $r1[1]['equity_lost'], 1e-3);
+        $this->assertSame($r[1]['decisions'], $r1[1]['decisions']);
     }
 
     /**

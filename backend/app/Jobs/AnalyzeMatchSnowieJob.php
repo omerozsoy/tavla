@@ -102,7 +102,7 @@ class AnalyzeMatchSnowieJob implements ShouldQueue
             return;
         }
         $res = $client->analyzeMatch($mat, 2);
-        $snow = app(GnubgSnowieService::class)->snowieFromAnalyze($res, AnalysisOrchestrator::MIN_CUBE_DECISIONS);
+        $snow = app(GnubgSnowieService::class)->snowieFromAnalyze($res, AnalysisOrchestrator::MIN_CUBE_DECISIONS, (int) $mr->match_length);
         if ($snow === null) {
             Log::warning('snowie analiz yok/cop (yok sayildi)', ['id' => $mr->id]);
 

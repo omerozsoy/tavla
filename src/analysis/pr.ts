@@ -45,8 +45,10 @@ export interface PrSummary {
 // "TavlaTV PR XG'den yüksek"). Faktör kaldırıldı; imza korunur (log şeması + geriye uyum). XG'nin
 // 1-puanlık maçta doğru davranışı zaten match-aware equity'den gelir (gnubg yolu); wildbg kübsüz
 // money-equity kullandığı için TAM parite iddia edilmez (§11) ama bu ×1.5 artık farkı büyütmez.
-export function onePointFactor(_matchLength: number, _isMoney = false): number {
-  return 1
+export function onePointFactor(matchLength: number, isMoney = false): number {
+  // XG yardım "Performance" §6a: 1-puanlık maçta HER hata ×1.5 (2026-12-05 geri alındı; yukarıdaki
+  // 2026-09-11 "XG ölçeklemez" notu YANLIŞTI — XG'nin kendi tanımı ×1.5 der). Sunucu onePointFactor ile aynı.
+  return !isMoney && matchLength === 1 ? 1.5 : 1
 }
 
 // 1-PUANLIK MAÇ EQUITY (XG hizalama): 1-puanlık maçta gammon/backgammon ALAKASIZ (yalnız kazan/kaybet

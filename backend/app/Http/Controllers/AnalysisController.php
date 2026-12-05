@@ -208,7 +208,8 @@ class AnalysisController extends Controller
         try {
             $am = $this->gnubg->analyzeMatch($data['mat'], (int) ($data['plies'] ?? 2));
             $snow = app(\App\Services\Analysis\GnubgSnowieService::class)
-                ->snowieFromAnalyze($am, \App\Services\Analysis\AnalysisOrchestrator::MIN_CUBE_DECISIONS);
+                ->snowieFromAnalyze($am, \App\Services\Analysis\AnalysisOrchestrator::MIN_CUBE_DECISIONS,
+                    preg_match('/(\d+) point match/i', (string) $data['mat'], $lm) ? (int) $lm[1] : 0);
             if (is_array($snow)) {
                 $res['snowie'] = ['p0' => $snow[0] ?? null, 'p1' => $snow[1] ?? null];
             }

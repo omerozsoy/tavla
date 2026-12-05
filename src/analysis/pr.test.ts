@@ -49,12 +49,11 @@ describe('XG-style PR — spec test cases', () => {
     expect(s.overall.pr).toBe(0)
   })
 
-  it('TEST E — 1-puanlık maç: ×1.5 KALDIRILDI, prAdjusted = raw (XG/gnubg ile tutarlı)', () => {
-    // 2026-09-11: eski ×1.5 faktörü XG'de/gnubg yolunda yoktu ve 1-puanlık PR'ı %50 şişiriyordu.
+  it('TEST E — 1-puanlık maç: XG ×1.5 (yardım "Performance" §6a), PR kaybı = raw × 1.5', () => {
     const d = checkerDecision(0.04, 0.0, -0.2, 5, 1)
     expect(d.normalizedEquityLoss).toBeCloseTo(0.04, 10)
-    expect(d.prAdjustedEquityLoss).toBeCloseTo(0.04, 10) // faktör yok -> raw ile aynı
-    expect(onePointFactor(1)).toBe(1)
+    expect(d.prAdjustedEquityLoss).toBeCloseTo(0.06, 10)
+    expect(onePointFactor(1)).toBe(1.5)
     expect(onePointFactor(3)).toBe(1)
   })
 
