@@ -651,6 +651,20 @@ class GnuBgClient
     }
 
     /**
+     * XG-native .mat hamle satırları 'Bar'/'Off' büyük harf + 'Cannot Move' yazar; gnubg-service/motor
+     * parser'ı küçük harf bekler, yoksa oyun ilk 'Bar'da kesilir (Mat Analiz'de yarım PR). Yalnız
+     * "N)" hamle satırlarında ve AYNI UZUNLUKTA değiştirir: parser sağ sütunu mutlak ofsetle böler.
+     */
+    public static function normalizeMat(string $mat): string
+    {
+        return preg_replace_callback('/^\s*\d+\).*$/m', static fn (array $row) => preg_replace_callback(
+            '/\b(?:bar|off)\b|cannot move/i',
+            static fn (array $t) => strlen($t[0]) === 11 ? str_repeat(' ', 11) : strtolower($t[0]),
+            $row[0]
+        ), $mat) ?? $mat;
+    }
+
+    /**
      * AĞIR uçları (reviewmatch/analyzematch) heavyBases() sırasıyla dener: dedike heavy havuzu (shuffle)
      * -> son çare arka plan havuzu. İlk 2xx json'u döner; hepsi düşükse null. Bir heavy instance düşse
      * de eşzamanlı iki review gelse de Mat Analiz çalışır (shuffle farklı instance'a dağıtır; SPOF yok).
@@ -660,6 +674,9 @@ class GnuBgClient
      */
     private function tryHeavy(string $path, array $payload, int $timeout, ?string $affinity = null, ?array $basesOverride = null): ?array
     {
+        if (isset($payload['mat']) && is_string($payload['mat'])) {
+            $payload['mat'] = self::normalizeMat($payload['mat']);
+        }
         $bases = $basesOverride ?? $this->heavyBases($affinity);
         $last = count($bases) - 1;
         foreach ($bases as $i => $base) {
