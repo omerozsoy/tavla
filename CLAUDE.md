@@ -34,8 +34,8 @@ sunucu gnubg** (`SERVER_BOT=true`). Mimari ve kurulum için README.md.
 - **SSH yetki (2026-11-28 DOĞRULANDI):** `forge` user'da `sudo -n` **ŞİFRESİZ TAM yetki** var (`sudo -n -l`
   → `NOPASSWD: ALL`; `sudo -n -u tavla ...` ile tavla dosyalarına YAZABİLİR, `sudo -n supervisorctl
   restart/stop/start/status *` şifresiz). (Eski not "forge sudo ŞİFRE ister/tavla yazamaz" YANLIŞ'tı.)
-  → recognition/gnubg/worker daemon'larını SSH'tan yönetebilirsin. SSH anahtar: `~/.ssh/tavla`
-  (PowerShell ssh; git-bash agent görmez). AMA **git-deploy'u yine de QD/panel yapar** — kod push akışı
+  → recognition/gnubg/worker daemon'larını SSH'tan yönetebilirsin. SSH anahtar: `~/.ssh/tavla_yeni`
+  (parolasız; git-bash'te `-o BatchMode=yes` ile de çalışır. ESKİ `~/.ssh/tavla` sunucuda REDDEDİLİR). AMA **git-deploy'u yine de QD/panel yapar** — kod push akışı
   değişmez; SSH ancak daemon restart / dosya denetimi / tinker için.
 - QD gelmezse ÖNCE CI'ya bak: `gh run list --branch main --limit 1` — kırmızıysa Forge deploy ETMEZ.
   Forge GitHub **App** ile bağlı; repoda KLASİK WEBHOOK YOK (`gh api repos/omerozsoy/tavla/hooks` → `[]`)
@@ -51,9 +51,11 @@ sunucu gnubg** (`SERVER_BOT=true`). Mimari ve kurulum için README.md.
 - Backend testleri: `cd backend && php artisan test` (sqlite :memory:)
 
 ## Üretim altyapısı
-- **Laravel Forge yönetimli, IP 148.251.126.242.** SSH: `ssh -i ~/.ssh/tavla forge@148.251.126.242`
+- **Laravel Forge yönetimli, IP 148.251.126.242.** SSH: `ssh -i ~/.ssh/tavla_yeni forge@148.251.126.242`
   (forge=ŞİFRESİZ tam sudo `NOPASSWD: ALL`; site user `tavla`=kendi sudo'su YOK ama forge `sudo -u tavla`
   ile onun adına iş yapar). Repo: `/home/tavla/tavlatv.com/current`.
+- **TavlaTV motor servisleri git/Forge ile DEPLOY OLMAZ:** `shared/tavlatv-motor{,-v2}/service`
+  (8200-8203) release dışında → kod değişikliği = scp + `.bak` yedek + `supervisorctl restart`.
   Servisler **systemd DEĞİL → Forge Daemons + supervisor** (gnubg ×18, reverb, worker'lar, scheduler).
 - gnubg havuzları port-bazlı (canlı / heavy / backfill ayrı); .env değişince config:cache + queue:restart gerektirir.
   Deploy'da otomatik restart beklenmez → gerekirse Forge panel'den daemon restart.
