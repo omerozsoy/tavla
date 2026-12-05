@@ -132,6 +132,9 @@ def _money_cube_equities_cf(r, owner, x):
             "doubleTake": 2.0 * _money_cubeful(r, -1, x), "doublePass": 1.0}
 
 
+_CHECKER_CUBEFUL = os.environ.get("TAVLATV_CHECKER_CUBEFUL", "1") == "1"
+
+
 def _rank_moves(xs, moves, match_len, score_a, score_b, cube, owner=0, cube_x=0.68):
     """Each move's equity -> what gnubg ranks by, re-sorted best-first.
 
@@ -154,8 +157,19 @@ def _rank_moves(xs, moves, match_len, score_a, score_b, cube, owner=0, cube_x=0.
     denom = mwc_win - mwc_lose
     if denom <= 1e-9:
         return moves  # degenerate (cube can't change the outcome): keep money order
-    out = [dict(m, equity=(2.0 * xs._move_mwc(m, need_a, need_b, cube) - mwc_win - mwc_lose) / denom)
-           for m in moves]
+    if _CHECKER_CUBEFUL and need_a > 1 and need_b > 1:
+        # XG ranks/prices checker plays by CUBEFUL EMG: Janowski match Cl2Cf of the post-move position
+        # (opponent on roll), XG .xg 40 matches / 5759 decisions: best-2nd diff ratio 1.000 (cubeless
+        # 1.169 -> review under-penalised ~0.47 PR). ponytail: 0-ply Cl2Cf on deep cubeless probs;
+        # one-away / Crawford stay cubeless (dead cube).
+        def mwc(m):
+            po = dict(win=1.0 - m["win"], gammon=m["opp_gammon"], bg=m["opp_bg"],
+                      opp_gammon=m["gammon"], opp_bg=m["bg"])
+            return 1.0 - _match_cubeful(po, need_b, need_a, cube, -owner, cube_x)
+    else:
+        def mwc(m):
+            return xs._move_mwc(m, need_a, need_b, cube)
+    out = [dict(m, equity=(2.0 * mwc(m) - mwc_win - mwc_lose) / denom) for m in moves]
     out.sort(key=lambda m: m["equity"], reverse=True)
     return out
 
@@ -547,6 +561,11 @@ def analyze_response(pos: dict) -> dict:
     # L12 adaptif (PHP BotMoveService applyEval zaten gonderir): base_ply taban +
     # yakin adaylari escalatePlies'a yukselt. Yalniz motor destekliyorsa (Rust bridge);
     # tam-Python xs'te metod yok -> plain analyze_moves'a duser (bugunku davranis).
+    _sc = pos.get("score") or {}
+    _tn = pos.get("turn", "white"); _op = "black" if _tn == "white" else "white"
+    px = (xs.prices_for(int(pos.get("matchLength", 0) or 0), int(_sc.get(_tn, 0) or 0),
+                        int(_sc.get(_op, 0) or 0), _cube_value(pos))
+          if hasattr(xs, "prices_for") else None)
     if pos.get("adaptive") and hasattr(xs, "analyze_moves_adaptive"):
         moves = xs.analyze_moves_adaptive(
             X, O, dice, base_ply=plies,
@@ -554,12 +573,12 @@ def analyze_response(pos: dict) -> dict:
             top_gap=float(pos.get("topGap", 0.040)),
             max_seconds=float(pos.get("maxSeconds", 10.0)),
             movefilter=pos.get("movefilter", "large"),
-            mf_inner=_LIVE_MF_INNER,
+            mf_inner=_LIVE_MF_INNER, prices=px,
         )  # best->worst
     else:
         # fast=True: numpy forward (~3.5x), kalite-notr (benchmark: best-move uyumu
         # %100, loss delta 0.0001) — canli hint icin guvenli hizlandirma.
-        kw = {"mf_inner": _LIVE_MF_INNER} if hasattr(xs, "analyze_deep") else {}  # Rust only
+        kw = {"mf_inner": _LIVE_MF_INNER, "prices": px} if hasattr(xs, "analyze_deep") else {}  # Rust only
         moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True, **kw)  # best->worst
 
     # Match play: rank by EMG at this score (bot + hint + played.loss all match-aware).
@@ -885,7 +904,9 @@ def _review_decision(xs, pos_points, bar, off, turn, dice, played_steps, match_l
     pos = {"points": pos_points, "bar": bar, "turn": turn}
     try:
         X, O = structured_to_own(pos)
-        kw = {"mf": _REVIEW_MF, "mf_inner": _REVIEW_MF_INNER} if hasattr(xs, "analyze_deep") else {}  # Rust only
+        kw = ({"mf": _REVIEW_MF, "mf_inner": _REVIEW_MF_INNER,
+               "prices": xs.prices_for(match_len, int(score.get(turn, 0)), int(score.get(opp, 0)), cube_val)}
+              if hasattr(xs, "analyze_deep") else {})  # Rust only
         moves = xs.analyze_moves(X, O, dice, ply=plies, fast=True, **kw)
         moves = _rank_moves(xs, moves, match_len, int(score.get(turn, 0)), int(score.get(opp, 0)), cube_val,
                             owner, _cube_x(X, O))

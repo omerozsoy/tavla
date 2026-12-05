@@ -85,6 +85,22 @@ def _mf_resolve(movefilter, ply):
     return _mf_for_ply(ply)
 
 
+_SCORE_AWARE = os.environ.get("TAVLATV_SCORE_AWARE", "1") == "1"
+
+
+def prices_for(match_len, score_a, score_b, cube_value=1):
+    """XG score-aware move choice: (on-roll, opponent) gammon prices (G, Go, Bg, Bo) from XG's
+    price table (prices_exact). None = money / disabled -> Rust keeps the money path bit-exact."""
+    if not _SCORE_AWARE or match_len <= 0:
+        return None
+    na, nb = match_len - score_a, match_len - score_b
+    return (tuple(_xa.prices_exact(na, nb, cube_value)), tuple(_xa.prices_exact(nb, na, cube_value)))
+
+
+def _pkw(prices):
+    return {"prices": prices} if prices is not None else {}   # old libs have no `prices` kwarg
+
+
 def _dummy_cb(flat, on):
     # Arama TAMAMEN native (static_full_native hep Some) → callback asla çağrılmaz.
     return (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -139,6 +155,7 @@ def analyze_deep(X, O, cube_value=1, cube_owner=0, match_len=0, score_a=0,
         board["offX"], board["offO"], "O", int(ply),
         _MF_DEEP[0], _MF_DEEP[1], _MF_DEEP[2],
         _CUBE_MAX_SECONDS if max_seconds is None else float(max_seconds), _dummy_cb,
+        **_pkw(prices_for(match_len, score_a, score_b, cube_value)),
     )  # [eq, win, gammon, bg, opp_gammon, opp_bg] (on-roll perspektifi)
     win, gammon, bg, ogammon, obg = v[1], v[2], v[3], v[4], v[5]
 
@@ -166,7 +183,7 @@ def analyze_deep(X, O, cube_value=1, cube_owner=0, match_len=0, score_a=0,
     }
 
 
-def analyze_moves(X, O, dice, ply=2, top_k=None, fast=True, mf=None, mf_inner=None):
+def analyze_moves(X, O, dice, ply=2, top_k=None, fast=True, mf=None, mf_inner=None, prices=None):
     """tavlatv_server.analyze_moves'un drop-in'i — derin probs Rust'tan.
 
     Dönen her öğe: {move, equity, win, gammon, bg, opp_gammon, opp_bg} (en iyiden
@@ -178,12 +195,13 @@ def analyze_moves(X, O, dice, ply=2, top_k=None, fast=True, mf=None, mf_inner=No
         "", board["X"], board["O"], board["barX"], board["barO"],
         board["offX"], board["offO"], "O", list(dice), int(ply),
         mf[0], mf[1], mf[2], _PARALLEL, _dummy_cb, tuple(mf_inner) if mf_inner else None,
+        **_pkw(prices),
     )
     return _join(board, dice, rust)
 
 
 def analyze_moves_adaptive(X, O, dice, base_ply=3, esc_ply=4, top_gap=0.040,
-                           max_seconds=10.0, movefilter="large", mf_inner=None):
+                           max_seconds=10.0, movefilter="large", mf_inner=None, prices=None):
     """L12 adaptif: base_ply taban analiz, en-iyiyle top_gap içindeki yakın adayları
     esc_ply'a yükselt (yakın-berabere'yi derinlikle kır), maxSeconds yumuşak duvar.
     Dönüş şekli analyze_moves ile aynı (en iyiden kötüye, notasyonlu)."""
@@ -194,7 +212,7 @@ def analyze_moves_adaptive(X, O, dice, base_ply=3, esc_ply=4, top_gap=0.040,
         board["offX"], board["offO"], "O", list(dice),
         int(base_ply), int(esc_ply), float(top_gap),
         mf[0], mf[1], mf[2], _PARALLEL, float(max_seconds), _dummy_cb,
-        tuple(mf_inner) if mf_inner else None,
+        tuple(mf_inner) if mf_inner else None, **_pkw(prices),
     )
     return _join(board, dice, rust)
 
