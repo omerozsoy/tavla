@@ -391,7 +391,12 @@ def _cubeful_rec_equities(X, O, cube_val, owner, match_len, sa, sb, ply):
         met = _met_flat(match_len, flag) if match else []
         args = (b["X"], b["O"], b["barX"], b["barO"], b["offX"], b["offO"], "O", ply, cube_val, own or "",
                 na, nb, met, match_len, _MONEY_JACOBY)
-        (nd, win), (dt, _w) = rs(*args, "nodouble", _CUBE_SCREEN), rs(*args, "doubletake", _CUBE_SCREEN)
+        import tavlatv_rs
+        both = getattr(tavlatv_rs, "cubeful_nd_dt", None)   # one traversal for both lines (same numbers)
+        if both is not None:
+            (nd, win), (dt, _w) = both(*args, _CUBE_SCREEN)
+        else:
+            (nd, win), (dt, _w) = rs(*args, "nodouble", _CUBE_SCREEN), rs(*args, "doubletake", _CUBE_SCREEN)
     else:
         V, _neg, mwc = _cf_engine(match_len, sa, sb)
         nd = V.roll_avg(b, "O", ply, cube_val, own, na, nb)
@@ -1018,86 +1023,47 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
                 crawford_gi = ci
                 break
 
-    log = []
-    for gi, g in enumerate(games):
-        pos = _initial_pos()
-        cube_val = 1
-        cube_owner = None
-        first_move = True
-        gscore = game_scores[gi] if gi < len(game_scores) else {"white": 0, "black": 0}
-        is_crawford = gi == crawford_gi
-        for (color, kind, data) in g:
-            if kind == "cube":
-                if data in ("double", "take", "drop"):
-                    e = _review_cube(xs, pos["points"], pos["bar"], pos["off"], color, data,
-                                     cube_val, cube_owner, match_len, plies, gscore, is_crawford)
-                else:  # beaver etc. — placeholder (board still shown)
-                    snap = {"points": list(pos["points"]), "bar": dict(pos["bar"]),
-                            "off": dict(pos["off"]), "turn": color,
-                            "cube": {"value": cube_val, "owner": cube_owner}}
-                    e = {"player": color, "pos": snap,
-                         "cube": {"chosen": data, "win": 0, "equity": 0,
-                                  "recommended": data, "correct": True},
-                         "notation": data, "best": data, "loss": 0.0}
-                e["seq"] = len(log)
-                e["game"] = gi
-                log.append(e)
-                if data in ("double", "take", "drop"):
-                    done += 1
-                    _write_progress(progress_key, done, total)
-                if data == "take":
-                    cube_val *= 2
-                    cube_owner = color
-                continue
-            if kind != "move":
-                continue
-            notation = data["notation"]
-            dice = data["dice"]
-            if not notation:  # dance: board + dice shown, no analysis
-                snap = {"points": list(pos["points"]), "bar": dict(pos["bar"]),
-                        "off": dict(pos["off"]), "turn": color,
-                        "cube": {"value": cube_val, "owner": cube_owner}}
-                log.append({"player": color, "dice": dice, "notation": "(no move)",
-                            "pos": snap, "best": None, "loss": 0.0, "seq": len(log), "game": gi})
-                continue
-            try:
-                steps = _notation_steps(color, notation)
-            except Exception:  # noqa: BLE001
-                break  # corrupt notation -> stop this game
-            if len(dice) < 2 or not steps:
-                continue
-            try:
-                pts, bar = _apply_our_steps(pos["points"], pos["bar"], steps, color)
-            except Exception:  # noqa: BLE001
-                break
-            off = dict(pos["off"])
-            off[color] += sum(1 for s in steps if s.get("to") == "off")
-            w = sum(x for x in pts if x > 0) + bar["white"] + off["white"]
-            b = sum(-x for x in pts if x < 0) + bar["black"] + off["black"]
-            if w != 15 or b != 15:
-                break  # corrupt .mat -> stop this game, keep prefix
-            e = _review_decision(xs, pos["points"], pos["bar"], pos["off"], color, dice,
-                                 steps, match_len, eply, gscore, cube_val, _owner_code(cube_owner, color))
-            e["pos"]["cube"] = {"value": cube_val, "owner": cube_owner}
-            # Missed double (speed-gated like gnubg): only when mover may double and is ahead.
-            if not first_move and not is_crawford and (cube_owner is None or cube_owner == color):
-                pr = e.get("probs")
-                win = (pr[0] + pr[1] + pr[2]) if pr else 1.0
-                if win >= 0.5:
-                    md = _review_cube(xs, pos["points"], pos["bar"], pos["off"], color, "no-double",
-                                      cube_val, cube_owner, match_len, plies, gscore, is_crawford)
-                    mc = md.get("cube") or {}
-                    if mc.get("recommended") == "double" and (mc.get("loss") or 0.0) >= 0.001:
-                        md["seq"] = len(log)
-                        md["game"] = gi
-                        log.append(md)
+    def move_task(p, bar, off, color, dice, steps, gscore, cube_val, cube_owner, first_move, is_crawford):
+        e = _review_decision(xs, p, bar, off, color, dice, steps, match_len, eply, gscore, cube_val,
+                             _owner_code(cube_owner, color))
+        e["pos"]["cube"] = {"value": cube_val, "owner": cube_owner}
+        # Missed double (speed-gated like gnubg): only when mover may double and is ahead.
+        md = None
+        if not first_move and not is_crawford and (cube_owner is None or cube_owner == color):
+            pr = e.get("probs")
+            win = (pr[0] + pr[1] + pr[2]) if pr else 1.0
+            if win >= 0.5:
+                md = _review_cube(xs, p, bar, off, color, "no-double",
+                                  cube_val, cube_owner, match_len, plies, gscore, is_crawford)
+                mc = md.get("cube") or {}
+                if not (mc.get("recommended") == "double" and (mc.get("loss") or 0.0) >= 0.001):
+                    md = None
+        return e, md
+
+    # Decisions are independent given the replayed positions (the engine calls release the GIL and
+    # the Rust leaf cache is deterministic) -> evaluate them concurrently, assemble the log in order.
+    # Fills the cores the per-decision fork/join leaves idle; output is identical to 1 thread.
+    from concurrent.futures import ThreadPoolExecutor
+    plan = []  # (kind, gi, payload) in file order
+    with ThreadPoolExecutor(max(1, _REVIEW_THREADS)) as ex:
+        for gi, g in enumerate(games):
+            _plan_game(ex, plan, gi, g, game_scores, crawford_gi, xs, match_len, plies, move_task)
+        log = []
+        for kind, gi, x in plan:
+            if kind == "move":
+                e, md = x.result()
+                if md is not None:
+                    md["seq"] = len(log)
+                    md["game"] = gi
+                    log.append(md)
+            else:
+                e = x.result() if kind == "cube" else x
             e["seq"] = len(log)
             e["game"] = gi
             log.append(e)
-            done += 1
-            _write_progress(progress_key, done, total)
-            pos["points"], pos["bar"], pos["off"] = pts, bar, off
-            first_move = False
+            if kind in ("move", "cube"):
+                done += 1
+                _write_progress(progress_key, done, total)
 
     out["log"] = log
     out["decisions"] = len([e for e in log if e.get("pos") and not e.get("cube")
@@ -1106,6 +1072,70 @@ def reviewmatch_response(mat_text: str, plies: int = 2, progress_key=None) -> di
     if not out["ok"]:
         out["error"] = "no-moves-extracted"
     return out
+
+
+_REVIEW_THREADS = int(os.environ.get("TAVLATV_REVIEW_THREADS", "4") or 1)
+
+
+def _plan_game(ex, plan, gi, g, game_scores, crawford_gi, xs, match_len, plies, move_task):
+    """Replay one game (cheap, mat-only) and queue its engine work in file order."""
+    pos = _initial_pos()
+    cube_val = 1
+    cube_owner = None
+    first_move = True
+    gscore = game_scores[gi] if gi < len(game_scores) else {"white": 0, "black": 0}
+    is_crawford = gi == crawford_gi
+    for (color, kind, data) in g:
+        if kind == "cube":
+            if data in ("double", "take", "drop"):
+                plan.append(("cube", gi, ex.submit(
+                    _review_cube, xs, pos["points"], pos["bar"], pos["off"], color, data,
+                    cube_val, cube_owner, match_len, plies, gscore, is_crawford)))
+            else:  # beaver etc. — placeholder (board still shown)
+                snap = {"points": list(pos["points"]), "bar": dict(pos["bar"]),
+                        "off": dict(pos["off"]), "turn": color,
+                        "cube": {"value": cube_val, "owner": cube_owner}}
+                plan.append(("static", gi, {
+                    "player": color, "pos": snap,
+                    "cube": {"chosen": data, "win": 0, "equity": 0,
+                             "recommended": data, "correct": True},
+                    "notation": data, "best": data, "loss": 0.0}))
+            if data == "take":
+                cube_val *= 2
+                cube_owner = color
+            continue
+        if kind != "move":
+            continue
+        notation = data["notation"]
+        dice = data["dice"]
+        if not notation:  # dance: board + dice shown, no analysis
+            snap = {"points": list(pos["points"]), "bar": dict(pos["bar"]),
+                    "off": dict(pos["off"]), "turn": color,
+                    "cube": {"value": cube_val, "owner": cube_owner}}
+            plan.append(("static", gi, {"player": color, "dice": dice, "notation": "(no move)",
+                                        "pos": snap, "best": None, "loss": 0.0}))
+            continue
+        try:
+            steps = _notation_steps(color, notation)
+        except Exception:  # noqa: BLE001
+            break  # corrupt notation -> stop this game
+        if len(dice) < 2 or not steps:
+            continue
+        try:
+            pts, bar = _apply_our_steps(pos["points"], pos["bar"], steps, color)
+        except Exception:  # noqa: BLE001
+            break
+        off = dict(pos["off"])
+        off[color] += sum(1 for s in steps if s.get("to") == "off")
+        w = sum(x for x in pts if x > 0) + bar["white"] + off["white"]
+        b = sum(-x for x in pts if x < 0) + bar["black"] + off["black"]
+        if w != 15 or b != 15:
+            break  # corrupt .mat -> stop this game, keep prefix
+        plan.append(("move", gi, ex.submit(
+            move_task, pos["points"], pos["bar"], pos["off"], color, dice, steps, gscore,
+            cube_val, cube_owner, first_move, is_crawford)))
+        pos["points"], pos["bar"], pos["off"] = pts, bar, off
+        first_move = False
 
 
 # ===========================================================================
