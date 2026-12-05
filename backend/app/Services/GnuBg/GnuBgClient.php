@@ -590,8 +590,12 @@ class GnuBgClient
      * $mat null + selftest=true -> gnubg kendi maçını export/reimport eder (hat doğrulama).
      * Doner: ['luck'=>['names'=>[..], 'p0'=>['mwc_total'=>..], 'p1'=>..], 'import_cmd'=>..] veya hata.
      */
-    public function matchluck(?string $mat = null, bool $selftest = false): ?array
+    public function matchluck(?string $mat = null, bool $selftest = false, ?array $baseOverride = null): ?array
     {
+        if ($baseOverride !== null && $mat !== null) { // yeni motor (aynı /matchluck sözleşmesi), gnubg'ye düşmez
+            return $this->tryHeavy('/matchluck', ['mat' => $mat, 'selftest' => false], 180, null, $baseOverride)
+                ?? ['error' => 'heavy-unavailable'];
+        }
         // SELFTEST (admin diagnostik, tavla:gnubg-matchluck-test): TEK yapılandırılmış heavy'ye git —
         // failover ETME ki hangi instance'ın bozuk olduğu GİZLENMESİN (8098 SEGV'i sağlam yedeğe
         // düşüp "OK" görünmesin; teşhis bu testin doğrudan o instance'ı vurmasına dayanır).

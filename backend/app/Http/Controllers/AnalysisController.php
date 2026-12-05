@@ -172,7 +172,12 @@ class AnalysisController extends Controller
 
         // Path-traversal kalkanı: anahtarı alnum/_/- ile sınırla (gnubg de aynı sanitize'ı yapar).
         $pk = isset($data['progress_key']) ? preg_replace('/[^A-Za-z0-9_-]/', '', $data['progress_key']) : '';
-        $res = $this->gnubg->reviewMatch($data['mat'], (int) ($data['plies'] ?? 2), $pk !== '' ? $pk : null);
+        // YENİ MOTOR: motor otoriter bayrağı admin'i kapsıyorsa (admin|all) Mat Analiz TAMAMEN motordan —
+        // review + şans + PR; gnubg'ye hiç gidilmez/düşülmez (MatchResult::motorAuthoritative ile aynı kapı).
+        $mode = config('gnubg.motor_authoritative');
+        $motor = ($mode === 'all' || ($mode === 'admin' && $request->user()?->is_admin))
+            ? $this->gnubg->motorHeavyBases() : [];
+        $res = $this->gnubg->reviewMatch($data['mat'], (int) ($data['plies'] ?? 2), $pk !== '' ? $pk : null, null, 600, $motor ?: null);
         if (! is_array($res) || empty($res['ok'])) {
             \Illuminate\Support\Facades\Log::warning('gnubg mat analiz basarisiz', ['res' => is_array($res) ? array_intersect_key($res, array_flip(['error', 'import_err', 'exception'])) : null]);
             return response()->json([
@@ -187,7 +192,7 @@ class AnalysisController extends Controller
         // yalnız okunur) -> per-oyuncu Luck (Equity=emg) + MWC% + Joker. Ağır değil (analyse match);
         // BAŞARISIZSA review'ı BOZMA (luck yok -> Maç Özeti'nde '—'). p0=beyaz (sol sütun), p1=siyah.
         try {
-            $lk = $this->gnubg->matchluck($data['mat']);
+            $lk = $this->gnubg->matchluck($data['mat'], false, $motor ?: null);
             $luck = is_array($lk) ? ($lk['luck'] ?? null) : null;
             if (is_array($luck) && isset($luck['p0'], $luck['p1'])) {
                 $norm = fn ($p) => [
@@ -205,11 +210,21 @@ class AnalysisController extends Controller
         // bizim 327 vs gnubg 51.4 vs XG 56). gnubg'nin KENDİ "Snowie error rate"ini AYRI /analyzematch
         // ile al -> frontend bunu authPr yapıp gösterir (yüklenen .mat de stored maçlarla aynı ölçek).
         // BEST-EFFORT: başarısızsa review bozulmaz (frontend log'dan türetmeye düşer). p0=beyaz, p1=siyah.
+        $ml = preg_match('/(\d+) point match/i', (string) $data['mat'], $lm) ? (int) $lm[1] : 0;
+        if ($motor) {
+            // Motor: PR motorun kendi log'undan (maç-sonu motor_pr ile AYNI formül, engineCube) — Snowie yok.
+            $orch = app(\App\Services\Analysis\AnalysisOrchestrator::class);
+            $res['snowie'] = [
+                'p0' => $orch->prFromReviewLog($res['log'] ?? [], 'white', $ml, true),
+                'p1' => $orch->prFromReviewLog($res['log'] ?? [], 'black', $ml, true),
+            ];
+
+            return response()->json($res);
+        }
         try {
             $am = $this->gnubg->analyzeMatch($data['mat'], (int) ($data['plies'] ?? 2));
             $snow = app(\App\Services\Analysis\GnubgSnowieService::class)
-                ->snowieFromAnalyze($am, \App\Services\Analysis\AnalysisOrchestrator::MIN_CUBE_DECISIONS,
-                    preg_match('/(\d+) point match/i', (string) $data['mat'], $lm) ? (int) $lm[1] : 0);
+                ->snowieFromAnalyze($am, \App\Services\Analysis\AnalysisOrchestrator::MIN_CUBE_DECISIONS, $ml);
             if (is_array($snow)) {
                 $res['snowie'] = ['p0' => $snow[0] ?? null, 'p1' => $snow[1] ?? null];
             }
