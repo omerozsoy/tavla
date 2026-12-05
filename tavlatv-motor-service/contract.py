@@ -695,7 +695,12 @@ def _mat_entry(text):
     if m:
         d = m.group(1)
         dice = [int(d[0]), int(d[1])] if len(d) >= 2 else []
-        return ("move", {"dice": dice, "notation": m.group(2).strip()})
+        notation = m.group(2).strip()
+        # XG-native dance text: treat as no-move (board unchanged, no decision) instead of letting
+        # _notation_steps choke on "Cannot"/"Move" and break the game.
+        if notation.lower() in ("cannot move", "can't move", "no move"):
+            notation = ""
+        return ("move", {"dice": dice, "notation": notation})
     return None
 
 
@@ -865,9 +870,15 @@ def _apply_our_steps(points, bar, steps, turn):
 
 
 def _pt_index(turn, tok):
-    """mover point token -> structured index / 'bar' / 'off' (25=bar, 0=off dialect too)."""
-    if tok in ("bar", "off"):
-        return tok
+    """mover point token -> structured index / 'bar' / 'off' (25=bar, 0=off dialect too).
+
+    Case-insensitive: XG-native .mat exports capitalise 'Bar'/'Off' while our own exports use
+    lowercase. int('Bar') used to raise -> _notation_steps threw -> _plan_game dropped the rest
+    of the game (only the pre-first-Bar prefix scored -> wildly low PR on XG-exported matches).
+    """
+    tl = tok.lower()
+    if tl in ("bar", "off"):
+        return tl
     p = int(tok)
     if p == 25:
         return "bar"
@@ -979,6 +990,12 @@ def _review_decision(xs, pos_points, bar, off, turn, dice, played_steps, match_l
 # 40 XG matches, 1658 decisions: mean|loss-XG| .0123 -> .0105, small-loss over-penalty 8.74 -> 7.74
 # (XG 5.64); ~40 ms per penalised decision at 2 plies. 0 = ranking loss only.
 _CHK_REC_PLY = int(os.environ.get("TAVLATV_CHECKER_REC_PLY", "2"))
+# Contested near-tie checker decisions (2-ply loss < THR EMG) re-evaluated deeper, like the cube
+# path (_REVIEW_CUBE_XG_PLY) and missed-double re-escalate: XG deepens contested decisions, so our
+# 2-ply loss is noisy exactly where biasdec shows the residual +PR bias concentrates (small bucket,
+# both over- and under-penalty). 0 = off.
+_CHK_ESC_PLY = int(os.environ.get("TAVLATV_CHECKER_ESC_PLY", "0"))  # 0 = off until A/B-validated
+_CHK_ESC_THR = float(os.environ.get("TAVLATV_CHECKER_ESC_THR", "0.08"))
 
 
 def _chk_rec_loss(points, bar, off, turn, best_steps, played_steps, cube_val, owner, match_len, sa, sb):
@@ -988,19 +1005,26 @@ def _chk_rec_loss(points, bar, off, turn, best_steps, played_steps, cube_val, ow
     na, nb = match_len - sa, match_len - sb
     oc = "" if owner == 0 else ("X" if owner == 1 else "O")      # X = mover, O = opponent (on roll)
 
-    def mover_mwc(steps):
+    def mover_mwc(steps, ply):
         pts, b = _apply_our_steps(points, bar, steps, turn)
         Xo, Mo = structured_to_own({"points": pts, "bar": b, "turn": opp})
         p = own_to_physical(Xo, Mo)
         v, _ = tavlatv_rs.cubeful_eval(p["X"], p["O"], p["barX"], p["barO"], p["offX"], p["offO"], "O",
-                                       _CHK_REC_PLY, cube_val, oc, nb, na, _met_flat(match_len, 0), match_len,
+                                       ply, cube_val, oc, nb, na, _met_flat(match_len, 0), match_len,
                                        False, "value", _CUBE_SCREEN, prices=_price_flat(match_len))
         return 1.0 - v
 
     mw, ml = _emg_ends(na, nb, cube_val)
     if mw - ml <= 1e-9:
         return None
-    return max(0.0, 2.0 * (mover_mwc(best_steps) - mover_mwc(played_steps)) / (mw - ml))
+
+    def loss_at(ply):
+        return max(0.0, 2.0 * (mover_mwc(best_steps, ply) - mover_mwc(played_steps, ply)) / (mw - ml))
+
+    loss = loss_at(_CHK_REC_PLY)
+    if _CHK_ESC_PLY > _CHK_REC_PLY and 0.0 < loss < _CHK_ESC_THR:
+        loss = loss_at(_CHK_ESC_PLY)
+    return loss
 
 
 def _review_cube(xs, pos_points, bar, off, decider, chosen, cube_val, cube_owner, match_len,
