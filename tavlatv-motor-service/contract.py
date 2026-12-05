@@ -135,6 +135,16 @@ def _money_cube_equities_cf(r, owner, x):
 _CHECKER_CUBEFUL = os.environ.get("TAVLATV_CHECKER_CUBEFUL", "1") == "1"
 
 
+def _emg_ends(need_a, need_b, cube):
+    """MWC if the mover wins / loses `cube` points: the MWC->EMG normalisation ends.
+    XG's exact MET with its one-away flag (Crawford/post-Crawford). The old .met lookup
+    (met.mwc_from_score) has no one-away tables: 1681 XG 1-away decisions scaled 1.29x
+    (Crawford checker PR +45%); this gives ratio 1.0000 (p10/p90 1.000)."""
+    import met
+    flag = 1 if (need_a == 1 or need_b == 1) else 0
+    return met.mwc_need_exact(need_a - cube, need_b, flag), met.mwc_need_exact(need_a, need_b - cube, flag)
+
+
 def _rank_moves(xs, moves, match_len, score_a, score_b, cube, owner=0, cube_x=0.68):
     """Each move's equity -> what gnubg ranks by, re-sorted best-first.
 
@@ -152,8 +162,7 @@ def _rank_moves(xs, moves, match_len, score_a, score_b, cube, owner=0, cube_x=0.
     import met
 
     need_a, need_b = match_len - score_a, match_len - score_b
-    mwc_win = met.mwc_from_score(score_a + cube, score_b, match_len)
-    mwc_lose = met.mwc_from_score(score_a, score_b + cube, match_len)
+    mwc_win, mwc_lose = _emg_ends(need_a, need_b, cube)
     denom = mwc_win - mwc_lose
     if denom <= 1e-9:
         return moves  # degenerate (cube can't change the outcome): keep money order
@@ -988,8 +997,7 @@ def _chk_rec_loss(points, bar, off, turn, best_steps, played_steps, cube_val, ow
                                        False, "value", _CUBE_SCREEN, prices=_price_flat(match_len))
         return 1.0 - v
 
-    mw = met.mwc_from_score(sa + cube_val, sb, match_len)
-    ml = met.mwc_from_score(sa, sb + cube_val, match_len)
+    mw, ml = _emg_ends(na, nb, cube_val)
     if mw - ml <= 1e-9:
         return None
     return max(0.0, 2.0 * (mover_mwc(best_steps) - mover_mwc(played_steps)) / (mw - ml))
