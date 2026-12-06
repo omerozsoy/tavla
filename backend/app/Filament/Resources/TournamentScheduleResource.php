@@ -262,7 +262,8 @@ class TournamentScheduleResource extends Resource
                         ->map(fn ($d) => self::WEEKDAYS[(int) $d] ?? $d)
                         ->implode(', ')),
                 Tables\Columns\TextColumn::make('start_time')
-                    ->label('Saat'),
+                    ->label('Saat')
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('type')
                     ->label('Tip')
                     ->formatStateUsing(fn ($state) => Tournament::TYPES[$state] ?? $state),
@@ -274,6 +275,7 @@ class TournamentScheduleResource extends Resource
                     ->date('d.m.Y')
                     ->placeholder('—'),
             ])
+            ->defaultSort('start_time') // saate göre (HH:MM metni = kronolojik)
             ->actions([
                 Tables\Actions\EditAction::make(),
                 // Şablonu çoğalt: tüm ayarları yeni bir periyodik turnuva şablonuna kopyalar; kopya
