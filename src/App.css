@@ -24251,6 +24251,7 @@ body:has(.spectate-view) .app.lobby {
 .pt-rank-2 .pt-medal { background: linear-gradient(145deg, #dfe3ea, #aab0bd); }
 .pt-rank-3 .pt-medal { background: linear-gradient(145deg, #e0a46a, #b5712f); }
 .prize-table .pt-pct { color: var(--muted); }
+.prize-table .pt-pct-each { font-size: 0.78em; opacity: 0.8; white-space: nowrap; }
 .prize-table .pt-fee td { color: var(--muted); font-weight: 500; }
 .prize-table .pt-total td {
   border-top: 2px solid color-mix(in srgb, var(--text) 24%, transparent);

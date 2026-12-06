@@ -191,7 +191,11 @@ function PrizeBreakdown({ tr }: { tr: Tournament }) {
                   {prizeRankLabel(g.from, g.to)}
                 </span>
               </td>
-              <td className="pt-num pt-pct">%{g.pct}</td>
+              <td className="pt-num pt-pct">
+                {/* Gruplu sıra (ör. 3. ve 4.): grubun TOPLAM payı + kişi başı -> sütun %100'e tamamlansın */}
+                %{g.pct * (g.to - g.from + 1)}
+                {g.to > g.from && <small className="pt-pct-each"> ({g.to - g.from + 1} × %{g.pct})</small>}
+              </td>
               <td className="pt-num">
                 <Coins amount={shares[g.from] ?? 0} gain size={16} />
               </td>
