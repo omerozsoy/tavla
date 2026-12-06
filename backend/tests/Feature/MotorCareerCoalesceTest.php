@@ -35,7 +35,7 @@ class MotorCareerCoalesceTest extends TestCase
 
     /**
      * Create a MatchResult with both gnubg_pr and optional motor_pr.
-     * dec must be >= AnalysisOrchestrator::MIN_PR_DECISIONS (=6).
+     * dec must be >= AnalysisOrchestrator::MIN_PR_DECISIONS (=10).
      */
     private function mr(User $u, float $gnubg, ?float $motor, int $dec = 20): MatchResult
     {

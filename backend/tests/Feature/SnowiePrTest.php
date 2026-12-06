@@ -136,12 +136,41 @@ TXT;
         $o2 = $svc->snowieFromAnalyze(['ok' => true, 'players' => [[], []], 'statistics_match' => $forced], 1);
         $this->assertNull($o2[0]);
 
-        // ALT SINIR = 5 serbest karar: 4 kararda 0 hata kusursuzluk sayılmaz (erken terk), 5'te 0.00.
-        $four = str_replace('Unforced moves                            22', 'Unforced moves                             4', $raw);
-        $this->assertNull($svc->snowieFromAnalyze(['ok' => true, 'players' => [[], []], 'statistics_match' => $four], 1)[0]);
-        $five = str_replace('Unforced moves                            22', 'Unforced moves                             5', $raw);
-        $o5 = $svc->snowieFromAnalyze(['ok' => true, 'players' => [[], []], 'statistics_match' => $five], 1);
-        $this->assertSame(0.0, $o5[0]['pr']);
+        // ALT SINIR = MIN_PR_DECISIONS (10) serbest karar: 9 kararda PR hesaplanmaz (erken terk), 10'da 0.00.
+        $nine = str_replace('Unforced moves                            22', 'Unforced moves                             9', $raw);
+        $this->assertNull($svc->snowieFromAnalyze(['ok' => true, 'players' => [[], []], 'statistics_match' => $nine], 1)[0]);
+        $ten = str_replace('Unforced moves                            22', 'Unforced moves                            10', $raw);
+        $o10 = $svc->snowieFromAnalyze(['ok' => true, 'players' => [[], []], 'statistics_match' => $ten], 1);
+        $this->assertSame(0.0, $o10[0]['pr']);
+    }
+
+    /**
+     * YPS3A (2026-12-06): rakip AFK -> maçta tek açılış hamlesi (0.032 kayıp) -> eski kod PR 16.00 yazıyordu.
+     * Kural: 10 kararın (zorunlu-dışı pul + yakın küp) ALTI hesaplanmaz -> null ("—"); diğer taraf etkilenmez.
+     */
+    public function test_below_min_decisions_pr_not_computed(): void
+    {
+        $svc = new GnubgSnowieService;
+        // p0: 1 serbest hamle + 0 yakın küp = 1 karar. p1: 14 + 3 = 17 karar (dokunulmaz).
+        $raw = str_replace(
+            ['Unforced moves                            19', 'Close or actual cube decisions             5'],
+            ['Unforced moves                             1', 'Close or actual cube decisions             0'],
+            $this->stats7669(),
+        );
+        $out = $svc->snowieFromAnalyze([
+            'ok' => true,
+            'players' => [['snowieErrorRate' => -51.4], ['snowieErrorRate' => -190.9]],
+            'statistics_match' => $raw,
+        ], 1);
+        $this->assertIsArray($out);
+        $this->assertNull($out[0], '1 karar -> PR hesaplanmaz');
+        $this->assertNotNull($out[1], '17 karar -> PR hesaplanır');
+
+        // Sınır: 9 karar null, 10 karar hesaplanır.
+        $nine = str_replace('Unforced moves                             1', 'Unforced moves                             9', $raw);
+        $this->assertNull($svc->snowieFromAnalyze(['ok' => true, 'players' => [[], []], 'statistics_match' => $nine], 1)[0]);
+        $ten = str_replace('Unforced moves                             1', 'Unforced moves                            10', $raw);
+        $this->assertNotNull($svc->snowieFromAnalyze(['ok' => true, 'players' => [[], []], 'statistics_match' => $ten], 1)[0]);
     }
 
     public function test_cube_pr_shown_with_few_decisions_xg(): void

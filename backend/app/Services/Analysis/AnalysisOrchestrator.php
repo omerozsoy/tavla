@@ -22,7 +22,9 @@ class AnalysisOrchestrator
     // MİN-KARAR KAPISI: bu sayıdan AZ (sayılan) karar varsa maç PR'ı istatistiksel gürültü
     // (2-3 kararda 300+ gibi) -> gnubg_pr/pr=null ("—"), career'a katılmaz. Birleşik (checker+küp)
     // karar sayısına bakılır. CacheMatchReviewJob (yeni maç) + backfill SQL + CareerPrService uygular.
-    public const MIN_PR_DECISIONS = 6;
+    // 2026-12-06 kullanıcı kararı: 10 kararın ALTI hesaplanmaz (YPS3A: AFK'lı maçta tek açılış hamlesi
+    // 0.032 kayıp -> PR 16.00). Snowie yolu (GnubgSnowieService::snowieFromAnalyze) da bu kapıyı uygular.
+    public const MIN_PR_DECISIONS = 10;
 
     // XG-birebir maç-başı küp PR eşiği: en az 1 küp kararı varsa cube_pr GÖSTERİLİR (XG eşik uygulamaz);
     // 0 kararda null -> "—". Uç değer riski ÇÖP KALKANI ile (küp loss 3.0'a tavanlı) sınırlı.

@@ -82,7 +82,7 @@ class MotorAuthoritativePrTest extends TestCase
     }
 
     /**
-     * MIN_PR_DECISIONS kapısı: 6'dan az kararlı maçta motor PR "—" (null); yeterli kararda gösterilir.
+     * MIN_PR_DECISIONS kapısı: MIN_PR_DECISIONS'tan (10) az kararlı maçta motor PR "—" (null); yeterli kararda gösterilir.
      */
     public function test_motor_pr_hidden_below_min_decisions(): void
     {

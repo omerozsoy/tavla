@@ -100,7 +100,7 @@ class GnubgSnowieService
      * "Unforced moves" + "Close or actual cube decisions" = EMG paydası.
      *
      * @param  array|null  $res  GnuBgClient::analyzeMatch() dönüşü (players + statistics_match)
-     * @return array|null  [0=>p0, 1=>p1] her biri {pr,checker_pr,cube_pr,cube_decisions} | null (çöp/yok)
+     * @return array|null [0=>p0, 1=>p1] her biri {pr,checker_pr,cube_pr,cube_decisions} | null (çöp/yok)
      */
     public function snowieFromAnalyze(?array $res, int $minCubeDecisions = 1, int $matchLength = 0): ?array
     {
@@ -151,6 +151,15 @@ class GnubgSnowieService
             $snowiePr = ($snowieRaw > 0 && $snowieRaw <= 1000) ? min($snowieRaw, 100.0) : null;
             $ov = $ovErr[$i];
             $emgDec = $unforced[$i] + $cubeDec[$i];
+            // MİN-KARAR KAPISI (kullanıcı kararı 2026-12-06): XG karar sayısı (zorunlu-dışı pul + yakın küp)
+            // MIN_PR_DECISIONS'tan AZSA PR HESAPLANMAZ -> null ("—"). Erken AFK/terk/hükmen maçta 1-2 kararın
+            // PR'ı gürültüdür (YPS3A: 1 açılış hamlesi 0.032 kayıp = PR 16.00). Snowie job + Mat Analiz bu
+            // tek noktadan geçer; null taraf yazılmaz (salt-ekleyici) -> kariyer/PR bonusu da almaz.
+            if ($emgDec < AnalysisOrchestrator::MIN_PR_DECISIONS) {
+                $out[$i] = null;
+
+                continue;
+            }
             // KUSURSUZ OYUN = PR 0.00 (kullanıcı kuralı, 2026-11-27 maç #7AH7X DorlionBG: 22 serbest hamle,
             // gnubg "Error total EMG -0.000", Snowie -0.0, "Supernatural"). Eskiden pr<=0 KOŞULSUZ null'a
             // düşüyordu -> kusursuz oyuncu "—" görüyordu. ARTIK: gnubg ham metninde overall hata GERÇEKTEN
