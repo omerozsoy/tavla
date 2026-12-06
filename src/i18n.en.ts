@@ -1491,6 +1491,7 @@ Only genuinely played league matches affect your TavlaTV rating; walkovers and b
   'tourn.prizePool': 'Total Prize',
   'tourn.poolNote': 'Prize pool: {n} coins collected from entry fees · {places} · 10% commission',
   'tourn.free': 'Free',
+  'tourn.public': 'Open to all',
   'tourn.premiumOnly': 'Premium',
   'tourn.premiumOnlyHint': 'Only Premium members can join this tournament.',
   'tourn.members': 'All members',

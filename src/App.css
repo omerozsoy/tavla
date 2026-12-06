@@ -14403,6 +14403,10 @@ button.acct-row-logout:hover:not(:disabled) {
   .swiss-panel.tourn-panel .tr-act { padding: 6px 16px; font-size: 10px; }
 }
 .swiss-panel.tourn-panel .tr-act-arrow { flex: none; }
+.swiss-panel.tourn-panel .tr-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.swiss-panel.tourn-panel .tr-tags .tourn-access { font-size: 0.7rem; font-weight: 500; }
+.swiss-panel.tourn-panel .tr-fee { display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--text); }
+.swiss-panel.tourn-panel .tr-fee-free { color: var(--tv-green, var(--accent-text)); }
 
 /* --- Canlı Maçlar'a ÖZEL Swiss (ortak .swiss-panel'e ek). Satır = p1│skor│p2 kartı. --- */
 .live-panel .live-row {

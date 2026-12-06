@@ -1183,6 +1183,28 @@ export function TournamentsPanel({
                   {tr.size > 0 && <span className="tr-count-sep">/{tr.size}</span>} {t('tourn.players')}
                 </span>
               </div>
+              {/* Erişim (Premium / Herkese açık) + giriş ücreti (0 -> Ücretsiz) */}
+              <div className="tr-tags">
+                {tr.premium_only ? (
+                  <span className="tourn-access tourn-access-premium">
+                    <PremiumCrown size={13} /> {t('tourn.premiumOnly')}
+                  </span>
+                ) : (
+                  <span className="tourn-access tourn-access-all">
+                    <Icon name="users" size={13} /> {t('tourn.public')}
+                  </span>
+                )}
+                <span className={`tr-fee${(tr.entry_fee_try ?? 0) > 0 || tr.entry_fee ? '' : ' tr-fee-free'}`}>
+                  <Icon name="ticket" size={13} />
+                  {(tr.entry_fee_try ?? 0) > 0 ? (
+                    `${(tr.entry_fee_try! / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ₺`
+                  ) : tr.entry_fee ? (
+                    <Coins amount={tr.entry_fee} size={13} />
+                  ) : (
+                    t('tourn.free')
+                  )}
+                </span>
+              </div>
               {/* Footer: ödül (sol) + KATIL (sağ), hairline üzerinde */}
               {(prizeList.length > 0 || tr.status === 'open') && (
                 <div className="tr-foot">

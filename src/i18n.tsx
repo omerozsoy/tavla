@@ -1517,6 +1517,7 @@ Yalnızca gerçekten oynanan lig maçları TavlaTV rating'ini etkiler; hükmen v
   'tourn.prizePool': 'Toplam Ödül',
   'tourn.poolNote': 'Ödül havuzu: giriş ücretlerinden {n} coin toplandı · {places} · %10 komisyon',
   'tourn.free': 'Ücretsiz',
+  'tourn.public': 'Herkese açık',
   'tourn.premiumOnly': 'Premium',
   'tourn.premiumOnlyHint': 'Bu turnuvaya yalnız Premium üyeler katılabilir.',
   'tourn.members': 'Tüm üyeler',
