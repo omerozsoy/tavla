@@ -125,6 +125,45 @@ function PrizeBreakdown({ tr }: { tr: Tournament }) {
   const groups = groupPcts(pcts)
   const bonus = tr.prize_coins ?? 0
   const tl = (n: number) => n.toLocaleString('tr-TR')
+  // Ücretsiz turnuva (coin/TL giriş yok): havuz toplanmaz -> havuz/pay/komisyon YOK. Yalnız
+  // sabit şampiyon ödülü (varsa) gösterilir; o da yoksa kart hiç çıkmaz (kullanıcı isteği).
+  const isFree = !tr.entry_fee && !(tr.entry_fee_try ?? 0)
+  if (isFree) {
+    if (bonus <= 0) return null
+    return (
+      <div className="prize-card prize-card-inline">
+        <div className="prize-hero">
+          <span className="prize-hero-badge"><Icon name="medal" size={22} /></span>
+          <div className="prize-hero-txt">
+            <h3>Ödül Dağıtımı</h3>
+            <span className="prize-hero-sub">Sabit şampiyon ödülü</span>
+          </div>
+          <span className="prize-hero-amt"><Coins amount={bonus} pill size={18} /></span>
+        </div>
+        <table className="prize-table">
+          <thead>
+            <tr>
+              <th>Derece</th>
+              <th className="pt-num">Ödül</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="pt-rank-1">
+              <td>
+                <span className="pt-rank-cell">
+                  <span className="pt-medal" aria-hidden="true" />
+                  1.
+                </span>
+              </td>
+              <td className="pt-num">
+                <Coins amount={bonus} gain size={16} />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    )
+  }
   return (
     <div className="prize-card prize-card-inline">
       <div className="prize-hero">
