@@ -408,7 +408,10 @@ class AnalysisOrchestrator
                 continue; // tek yasal hamle = zorunlu -> sayılmaz
             }
             $eqs = array_map(static fn ($c) => (float) ($c['equity'] ?? 0), $cands);
-            if ((max($eqs) - min($eqs)) < self::OBVIOUS) {
+            // Motor 'spread' verirse onu kullan: XG'nin değerlendirdiği aday kümesinde KÜPLÜ spread (XG
+            // payda filtresi). Tüm-aday spread'i statik kalan uç adaylarla şişip XG'nin saymadığını sayıyordu.
+            $spread = isset($e['spread']) && is_numeric($e['spread']) ? (float) $e['spread'] : max($eqs) - min($eqs);
+            if ($spread < self::OBVIOUS) {
                 continue; // obvious (en iyi-en kötü spread < eşik) -> sayılmaz
             }
             $cl = max(0.0, (float) ($e['loss'] ?? 0));

@@ -46,6 +46,17 @@ class PrCubeShieldTest extends TestCase
         $this->assertEqualsWithDelta(0.0, $motor['equity_lost'], 1e-9);
     }
 
+    /** Motor 'spread' (XG kümesi küplü) verirse payda filtresi onu kullanır; yoksa tüm-aday spread. */
+    public function test_motor_spread_field_drives_checker_counting(): void
+    {
+        $orch = app(AnalysisOrchestrator::class);
+        $cands = [['equity' => -1.0], ['equity' => -1.0], ['equity' => -1.0168]];
+        $saturated = [['player' => 'white', 'cands' => $cands, 'loss' => 0.0, 'spread' => 0.0]];
+        $this->assertSame(0, $orch->prFromReviewLog($saturated, 'white', 7, true)['decisions']);
+        $legacy = [['player' => 'white', 'cands' => $cands, 'loss' => 0.0]];
+        $this->assertSame(1, $orch->prFromReviewLog($legacy, 'white', 7, true)['decisions']);
+    }
+
     public function test_overall_pr_is_pooled_checker_plus_cube(): void
     {
         $orch = app(AnalysisOrchestrator::class);
