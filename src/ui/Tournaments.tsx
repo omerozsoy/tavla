@@ -1542,11 +1542,7 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
     // size 0 = sinirsiz kapasite (bracket katilan sayisina gore kurulur) -> hic dolmaz
     const full = tr.size > 0 && tr.count >= tr.size
     const pct = tr.size > 0 ? Math.min(100, Math.round((tr.count / tr.size) * 100)) : 0
-    const pool =
-      tr.prizes && tr.prizes.length > 0
-        ? tr.prizes.reduce((s, p) => s + (p.coins || 0), 0) + (tr.prize_coins ?? 0)
-        : tr.prize_coins ?? 0
-    const prizeCount = tr.prizes?.length ?? 0
+    // Ödül dağıtımı liste kartında GÖSTERİLMEZ (kullanıcı isteği) — yalnız lobi/detayda.
     const start = tr.starts_at ? new Date(tr.starts_at) : null
     const logo = orgLogoSrc(tr.organizer?.logo)
     const openDetail = () => onOpenDetail?.(tr.id, tournUrlSlug(tr))
@@ -1667,46 +1663,6 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
               <TavlaTvLogo size={30} tone="auto" className="event-runby-logo" />
             </span>
           </div>
-          {/* Odul dagilimi. Havuzlu (pool_enabled) turnuvada detay sayfasiyla AYNI sik
-              satir-ici kart (hero + tablo). Degilse: prizes[] liste / tek toplam odul. */}
-          {tr.pool_enabled ? (
-            <PrizeBreakdown tr={tr} />
-          ) : tr.prizes && tr.prizes.length > 0 ? (
-            <div className="tourn-prizes tourn-row-prizes">
-              <div className="tp-head">
-                <Icon name="medal" size={16} /> {t('tourn.prizeLabel')}
-                {prizeCount > 1 ? ` · ${prizeCount}×` : ''}
-              </div>
-              <ol className="tp-list">
-                {tr.prizes.map((pr, i) => (
-                  <li key={i} className="tp-row">
-                    <span className={`tp-rank${i < 3 ? ' tp-rank-' + (i + 1) : ''}`}>{i + 1}.</span>
-                    <span className="tp-desc">{pr.desc || t('tourn.prizeCoinLbl')}</span>
-                    <span className="tp-coins">
-                      <Coins amount={rankPrizeCoins(tr, i)} gain suffix="coin" size={28} />
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ) : (
-            pool > 0 && (
-              <div className="tourn-prizes tourn-row-prizes">
-                <div className="tp-head">
-                  <Icon name="medal" size={16} /> {t('tourn.prizePool')}
-                </div>
-                <ol className="tp-list">
-                  <li className="tp-row">
-                    <span className="tp-rank tp-rank-1">1.</span>
-                    <span className="tp-desc">{tr.prize_desc || t('tourn.prizeCoinLbl')}</span>
-                    <span className="tp-coins">
-                      <Coins amount={pool} gain suffix="coin" size={28} />
-                    </span>
-                  </li>
-                </ol>
-              </div>
-            )
-          )}
           {/* Belirgin detay/lobi baglantisi (tum kart zaten tiklanabilir; bu gorsel ipucu).
               Ödül dağıtımı düğmesi LOBİDE (liste kartında gösterilmez — kullanıcı isteği). */}
           <span className="tourn-lobby-link">
