@@ -32,6 +32,9 @@ class AnalyzeMatchLuckJob implements ShouldQueue
 
     public int $timeout = 200;
 
+    /** Motor-otoriter maçta motor heavy tabanları (null = gnubg). */
+    private ?array $motorBases = null;
+
     public function __construct(public int $matchResultId) {}
 
     /** Aynı match_result luck analizinin iki worker'da paralel çalışmasını engelle. */
@@ -78,6 +81,8 @@ class AnalyzeMatchLuckJob implements ShouldQueue
         if (! $mr) {
             return;
         }
+        // Motor-otoriter maç: şans da YENİ MOTORDAN (aynı /matchluck sözleşmesi), gnubg'ye düşmez.
+        $this->motorBases = $mr->motorAuthoritative() ? ($gnubg->motorHeavyBases() ?: null) : null;
         // Bozuk tarihsel loglar tekrar kuyruğa alınsa bile aynı hatayı üretmesin.
         if ($mr->luck_method === 'TAVLAI_LUCK_UNAVAILABLE') {
             return;
@@ -157,7 +162,7 @@ class AnalyzeMatchLuckJob implements ShouldQueue
             return;
         }
 
-        $res = $gnubg->matchluck($mat);
+        $res = $gnubg->matchluck($mat, false, $this->motorBases);
         $luck = is_array($res) ? ($res['luck'] ?? null) : null;
         if (! is_array($luck) || ! isset($luck['p0'], $luck['p1'])) {
             Log::warning('gnubg luck (merged): parse yok', ['id' => $mr->id, 'mat_len' => strlen($mat)]);
@@ -231,7 +236,7 @@ class AnalyzeMatchLuckJob implements ShouldQueue
         if ($mat === '') {
             return;
         }
-        $res = $gnubg->matchluck($mat);
+        $res = $gnubg->matchluck($mat, false, $this->motorBases);
         $luck = is_array($res) ? ($res['luck'] ?? null) : null;
         if (! is_array($luck) || ! isset($luck['p0'], $luck['p1'])) {
             Log::warning('gnubg luck (pvb): parse yok', ['id' => $mr->id, 'mat_len' => strlen($mat)]);
@@ -342,7 +347,7 @@ class AnalyzeMatchLuckJob implements ShouldQueue
         if ($mat === '' || ! in_array($hc, ['white', 'black'], true)) {
             return;
         }
-        $res = $gnubg->matchluck($mat);
+        $res = $gnubg->matchluck($mat, false, $this->motorBases);
         $luck = is_array($res) ? ($res['luck'] ?? null) : null;
         if (! is_array($luck) || ! isset($luck['p0'], $luck['p1'])) {
             Log::warning('gnubg luck: parse yok', ['id' => $mr->id, 'room' => $mr->room_code, 'mat_len' => strlen($mat)]);

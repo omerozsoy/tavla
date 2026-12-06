@@ -1251,8 +1251,12 @@ class AuthController extends Controller
         if ((int) $match->user_id !== (int) $request->user()->id) {
             abort(403);
         }
-        $has = Schema::hasColumn('match_results', 'gnubg_pr');
-        $ready = $has && $match->gnubg_pr !== null;
+        // MOTOR-OTORİTER maç: ekran TEK PR kaynağı olarak motor_* gösterir (Maç Analizleri listesiyle
+        // aynı) ve gnubg'yi BEKLEMEZ. $p = PR kolon öneki ('motor_' | 'gnubg_').
+        $motor = $match->motorAuthoritative() && Schema::hasColumn('match_results', 'motor_pr');
+        $p = $motor ? 'motor_' : 'gnubg_';
+        $has = $motor || Schema::hasColumn('match_results', 'gnubg_pr');
+        $ready = $has && $match->{$p.'pr'} !== null;
         $num = fn ($v) => $v !== null ? (float) $v : null;
 
         // SETTLED: analiz KESİN bitti mi (PR çıksa da çıkmasa da). gnubg_pr_at mezar taşı: job çalıştı,
@@ -1267,15 +1271,17 @@ class AuthController extends Controller
         // karar-yok maçta PR job pr_shield_at'i de kendisi damgalar (bkz AnalyzeMatchPrJob).
         $hasAt = Schema::hasColumn('match_results', 'gnubg_pr_at');
         $hasShield = Schema::hasColumn('match_results', 'pr_shield_at');
-        $settled = $ready || ($hasAt && $match->gnubg_pr_at !== null
-            && (! $hasShield || $match->pr_shield_at !== null));
+        $settled = $motor
+            ? ($ready || $match->motor_pr_at !== null) // motor job PR'sız (karar yok) bitince de damgalar
+            : ($ready || ($hasAt && $match->gnubg_pr_at !== null
+                && (! $hasShield || $match->pr_shield_at !== null)));
 
         // ADIM 4: gnubg NATIVE şans (Luck V1) hazır mı? Ayrı (async) job -> PR'dan farklı zamanda dolar.
         $hasMwc = Schema::hasColumn('match_results', 'luck_mwc');
         $luckReady = $hasMwc && $match->luck_mwc !== null;
         $hasOppMwc = Schema::hasColumn('match_results', 'opponent_luck_mwc');
         // BOT (pvb) gnubg PR: aynı job self ile birlikte doldurur -> $ready (self hazır) iken bot da hazır.
-        $hasOppPr = Schema::hasColumn('match_results', 'gnubg_opponent_pr');
+        $hasOppPr = Schema::hasColumn('match_results', $p.'opponent_pr');
 
         // RAKİP PR — SUNUCU TEK KAYNAK (istemci KARŞI OYUNCUDAN hiçbir şey beklemez). Snowie
         // (AnalyzeMatchSnowieJob) TEK gnubg analizinden İKİ satırı cross-tutarlı yazar -> bu satırın
@@ -1291,9 +1297,9 @@ class AuthController extends Controller
             : null;
         $oppCol = fn ($c) => ($oppRow && $oppRow->$c !== null) ? (float) $oppRow->$c : null;
         $reconCol = fn ($c) => ($hasOppPr && $match->$c !== null) ? (float) $match->$c : null;
-        $oppPrVal = $oppCol('gnubg_pr') ?? $reconCol('gnubg_opponent_pr');
-        $oppCheckerVal = $oppCol('gnubg_checker_pr') ?? $reconCol('gnubg_opponent_checker_pr');
-        $oppCubeVal = $oppCol('gnubg_cube_pr') ?? $reconCol('gnubg_opponent_cube_pr');
+        $oppPrVal = $oppCol($p.'pr') ?? $reconCol($p.'opponent_pr');
+        $oppCheckerVal = $oppCol($p.'checker_pr') ?? $reconCol($p.'opponent_checker_pr');
+        $oppCubeVal = $oppCol($p.'cube_pr') ?? $reconCol($p.'opponent_cube_pr');
         // ŞANS PR'DAN FARKLI: opponent_luck_* RECONSTRUCTED DEĞİL — AnalyzeMatchLuckJob iki satırı da
         // BİRLEŞİK/sunucu .mat'inden OTORİTER yazar (writeOpponent / handlePvb). Dolayısıyla PR'daki gibi
         // "rakip satırı varsa gizle" gerekmez; DEĞER VARSA ver. (Rapor etmeyen taraf sonuç ekranında
@@ -1317,9 +1323,9 @@ class AuthController extends Controller
             'ready' => $ready,
             'progress' => $progress, // {done,total,pct} | null (hazır değilken gerçek analiz yüzdesi)
             'settled' => $settled, // analiz bitti (PR yoksa istemci loader'ı durdurup "—" gösterir)
-            'pr' => $ready ? $num($match->gnubg_pr) : null,
-            'checker_pr' => $ready ? $num($match->gnubg_checker_pr) : null,
-            'cube_pr' => $ready ? $num($match->gnubg_cube_pr) : null,
+            'pr' => $ready ? $num($match->{$p.'pr'}) : null,
+            'checker_pr' => $ready ? $num($match->{$p.'checker_pr'}) : null,
+            'cube_pr' => $ready ? $num($match->{$p.'cube_pr'}) : null,
             // Rakip gnubg PR — SUNUCU TEK KAYNAK (otoriter opp satırı > reconstructed; yukarı bkz).
             // Değer hazırsa HER ZAMAN döner -> istemci rakip için peer-raporu BEKLEMEZ.
             'opponent_pr' => $oppPrVal,

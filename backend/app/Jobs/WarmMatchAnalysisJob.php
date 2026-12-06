@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\MatchMove;
 use App\Models\Room;
+use App\Models\User;
 use App\Services\GnuBg\GnuBgClient;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -47,24 +48,31 @@ class WarmMatchAnalysisJob implements ShouldQueue
     public function handle(?GnuBgClient $gnubg = null): void
     {
         $client = $gnubg ?? app(GnuBgClient::class);
-        if (! $client->analyzeHealthy()) {
-            return; // servis yoksa ısınmayı atla (maç-sonu job + heal telafi eder)
-        }
         if (! MatchMove::existsForRoom($this->roomCode)) {
             return;
+        }
+        $room = Room::where('code', $this->roomCode)->first(['target', 'stake', 'p1_user_id', 'p2_user_id']);
+        // MOTOR-OTORİTER oda: motorun karar önbelleğini ısıt -> maç sonu PR yalnız son kararları hesaplar.
+        // Motor önbelleği saf memo -> ısınma PR'ı DEĞİŞTİRMEZ, yalnız hızlandırır.
+        $motorBases = $this->motorAuthoritative($room) ? $client->motorHeavyBases() : [];
+        $gnubgUp = $client->analyzeHealthy();
+        if ($motorBases === [] && ! $gnubgUp) {
+            return; // servis yoksa ısınmayı atla (maç-sonu job + heal telafi eder)
         }
         // DOĞRU MOTORU ISIT: GÖSTERİLEN maç-sonu PR reviewMatch'ten gelir (reviewAuthoritative). Eski warm
         // per-pozisyon checkerPr/cubePr ısıtıyordu -> reviewMatch onu EZDİĞİNDEN tamamen BOŞAYDI (maç
         // 6J8YL 52s). Artık maç-İÇİ .mat'ı reviewMatch'ten geçirip gnubg'nin (gid bazlı) review eval
         // cache'ini ISITIYORUZ. Maç bitince CacheMatchReviewJob AYNI .mat'ı AYNI instance'tan (affinity=
         // room_code) review'ler -> ısınmış pozisyonlar cache hit (~0.03s) -> yalnız son hamleler soğuk.
-        $room = Room::where('code', $this->roomCode)->first(['target', 'stake']);
         $ml = max(1, (int) ($room->target ?? 1));
         // isMoney = matText ile AYNI mantık (küçük hedef + bahis = money-session) -> .mat gid'leri hizalı.
         $isMoney = (int) ($room->target ?? 0) <= 1 && (int) ($room->stake ?? 0) > 0;
         try {
             $mat = MatchMove::buildMat($this->roomCode, ['matchLength' => $ml, 'isMoney' => $isMoney]);
-            if (trim($mat) !== '') {
+            if (trim($mat) !== '' && $motorBases !== []) {
+                $client->reviewMatch($mat, 2, null, null, 120, $motorBases);
+            }
+            if (trim($mat) !== '' && $gnubgUp) {
                 // affinity=room_code -> maç-sonu review ile AYNI instance -> eval cache paylaşılır.
                 // timeout=120 < worker --timeout=300: yavaş gnubg'de worker'ı SIGALRM ile öldürüp
                 // MaxAttemptsExceededException'a (🔴 500 alarmı + failed_jobs) düşmek yerine curl-28 ile
@@ -74,5 +82,17 @@ class WarmMatchAnalysisJob implements ShouldQueue
         } catch (\Throwable $e) {
             Log::debug('warm reviewMatch hata (bastırıldı)', ['room' => $this->roomCode, 'err' => $e->getMessage()]);
         }
+    }
+
+    /** MatchResult::motorAuthoritative'in oda karşılığı (maç bitmeden satır yok). */
+    private function motorAuthoritative(?Room $room): bool
+    {
+        $mode = config('gnubg.motor_authoritative');
+        if ($mode === 'all') {
+            return true;
+        }
+        $ids = array_filter([$room->p1_user_id ?? null, $room->p2_user_id ?? null]);
+
+        return $mode === 'admin' && $ids !== [] && User::whereIn('id', $ids)->where('is_admin', true)->exists();
     }
 }
