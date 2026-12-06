@@ -39301,6 +39301,8 @@ body:has(.register-overlay) .chat-panel.closed {
   .tourn-list .tourn-row .event-title { font-size: 1.05rem; line-height: 1.3; }
   .tourn-list .tourn-row .tourn-lobby-link,
   .tourn-list .tourn-row .tourn-join-link { padding: 7px 14px; font-size: 0.85rem; }
+  /* İnce kartta 152px TavlaTV bayrağı Katıl/Lobi düğmelerine biniyordu -> ~100px */
+  .tourn-list .tourn-row .event-ribbon { transform: scale(0.66); transform-origin: top right; }
 }
 @media (max-width: 1024px) {
   .tourn-list .tourn-row .event-datebadges > .tcard-status,
