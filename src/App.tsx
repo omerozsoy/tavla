@@ -3446,9 +3446,16 @@ export default function App() {
     const iv = setInterval(() => {
       if (document.visibilityState === 'visible') load()
     }, 30_000)
+    // Sekmeye geri dönünce HEMEN tazele: arka planda tarayıcı zamanlayıcıyı kısar/atlar -> dönüşte
+    // saatlerce eski durum ("Başlıyor…" / bitmiş turnuva "Kayıt açık") görünüyordu.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load()
+    }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       cancelled = true
       clearInterval(iv)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [home])
 
@@ -12728,6 +12735,7 @@ export default function App() {
                 onJoin={joinTournFromHome}
                 onLeave={leaveTournFromHome}
                 onLogin={() => setShowAuth(true)}
+                onRefresh={refreshLobbyTourns}
               />
             </div>
             {/* Oyun Arayanlar: hızlı eşleşme havuzunda bekleyenler (reklam bannerının hemen altı) */}

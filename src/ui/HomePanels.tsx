@@ -1042,6 +1042,7 @@ export function TournamentsPanel({
   onJoin,
   onLeave,
   onLogin,
+  onRefresh,
 }: {
   tourns: Tournament[]
   onOpen: () => void
@@ -1049,6 +1050,8 @@ export function TournamentsPanel({
   onJoin?: (id: number) => Promise<void> | void
   onLeave?: (id: number) => Promise<void> | void
   onLogin?: () => void
+  /** Listeyi sunucudan yeniden çek (geri sayım bitince durum open -> running yansısın). */
+  onRefresh?: () => void
 }) {
   const { t, lang } = useT()
   const [busy, setBusy] = useState<number | null>(null)
@@ -1181,7 +1184,13 @@ export function TournamentsPanel({
                 <div className="tr-clock">
                   {startAt && <span className="tr-clock-at">{startAt}</span>}
                   <span className="tr-clock-lbl">{t('tourn.startsIn')}</span>
-                  <Countdown target={tr.starts_at} className="tr-cd" />
+                  <Countdown
+                    target={tr.starts_at}
+                    className="tr-cd"
+                    // Süre dolunca sunucu (autoStartDue) turnuvayı başlatır -> birkaç sn sonra listeyi
+                    // tazele; yoksa kart 30sn'lik poll'a kadar "Başlıyor…/Kayıt açık"ta asılı kalıyordu.
+                    onExpire={onRefresh ? () => setTimeout(onRefresh, 4000) : undefined}
+                  />
                 </div>
               )}
               {/* Durum işareti (flush-left kicker) */}
