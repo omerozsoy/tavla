@@ -460,6 +460,18 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
     return () => clearTimeout(h)
   }, [flashAnnId])
 
+  // Liste kartındaki "Katıl" -> detay yüklenince katılım onay dialogunu aç (tek seferlik).
+  const pendingJoinRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!active || pendingJoinRef.current !== active.id) return
+    pendingJoinRef.current = null
+    const joinedNow = myId != null && !!active.players?.some((p) => p.id === myId)
+    if (active.status === 'open' && !joinedNow) {
+      setJoinError(null)
+      setConfirm('join')
+    }
+  }, [active, myId])
+
 
 
   async function join(id: number, password?: string) {
@@ -1546,6 +1558,16 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
     const start = tr.starts_at ? new Date(tr.starts_at) : null
     const logo = orgLogoSrc(tr.organizer?.logo)
     const openDetail = () => onOpenDetail?.(tr.id, tournUrlSlug(tr))
+    // Listeden "Katıl": doğrudan kayıt YOK — detayı açıp oradaki onay dialogunu (ücret/şifre/
+    // premium) tetikler (pendingJoinRef efekti). Giriş/premium kapısı burada da erken çalışır.
+    const regClosed = !!tr.register_until && new Date(tr.register_until).getTime() <= nowTick
+    const canQuickJoin = tr.status === 'open' && !tr.joined && !full && !regClosed
+    const quickJoin = () => {
+      if (myId == null) return onRequireLogin?.()
+      if (tr.premium_only && !premium) return onRequirePremium?.()
+      pendingJoinRef.current = tr.id
+      openDetail()
+    }
     return (
       // Kart <button> DEĞİL <div role=button>: havuzlu turnuvada içine ödül dağıtımı
       // kartı (table) güvenle girsin (button içinde table geçersiz). Klavye: onKeyDown.
@@ -1637,10 +1659,30 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
               </span>
             )}
           </div>
-          {/* Maç detayı: "Maçlar: 3 puan · 3 dk" (liste kartında özet). */}
-          <div className="tourn-card-matches">
-            <Icon name="target" size={13} /> {t('tourn.lengthLabel')}: <b>{lenLabel(tr.match_length || 1)}</b>
-            {!!tr.round_minutes && <b>{` · ${t('tourn.minutes', { n: tr.round_minutes })}`}</b>}
+          {/* Maç özeti (sol) + Katıl / Turnuva Lobisi (sağ) TEK satır — ince kart (kullanıcı isteği). */}
+          <div className="tourn-card-foot">
+            <div className="tourn-card-matches">
+              <Icon name="target" size={13} /> {t('tourn.lengthLabel')}: <b>{lenLabel(tr.match_length || 1)}</b>
+              {!!tr.round_minutes && <b>{` · ${t('tourn.minutes', { n: tr.round_minutes })}`}</b>}
+            </div>
+            <div className="tourn-card-actions">
+              {canQuickJoin && (
+                <button
+                  type="button"
+                  className="tourn-join-link"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    quickJoin()
+                  }}
+                >
+                  {t('tourn.join')}
+                </button>
+              )}
+              {/* Belirgin detay/lobi bağlantısı (tüm kart zaten tıklanabilir; görsel ipucu). */}
+              <span className="tourn-lobby-link">
+                {t('tourn.lobby')} <Icon name="arrow-right" size={14} />
+              </span>
+            </div>
           </div>
           {/* Organizasyon = katkida bulunan kurum (varsa); Duzenleyen = HER online
               turnuvada TavlaTv (sabit kural). Iki ayri satir. */}
@@ -1663,11 +1705,6 @@ export default function Tournaments({ myId, isAdmin = false, onPlayMatch, onClos
               <TavlaTvLogo size={30} tone="auto" className="event-runby-logo" />
             </span>
           </div>
-          {/* Belirgin detay/lobi baglantisi (tum kart zaten tiklanabilir; bu gorsel ipucu).
-              Ödül dağıtımı düğmesi LOBİDE (liste kartında gösterilmez — kullanıcı isteği). */}
-          <span className="tourn-lobby-link">
-            {t('tourn.lobby')} <Icon name="arrow-right" size={14} />
-          </span>
         </div>
       </div>
     )
