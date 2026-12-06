@@ -1141,6 +1141,21 @@ export function TournamentsPanel({
                 minute: '2-digit',
               })
             : null
+          // Belirgin başlama saati: "Bugün 12:00" / "Yarın 17:00" / "8 Ara 20:00" (geri sayımdan saat okunmuyordu)
+          const loc = lang === 'tr' ? 'tr-TR' : lang
+          let startAt: string | null = null
+          if (tr.starts_at) {
+            const d = new Date(tr.starts_at)
+            const days = Math.round(
+              (new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000,
+            )
+            const hm = d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' })
+            const day =
+              days === 0 || days === 1
+                ? new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }).format(days, 'day')
+                : d.toLocaleDateString(loc, { day: 'numeric', month: 'short' })
+            startAt = `${day.charAt(0).toLocaleUpperCase(loc)}${day.slice(1)} ${hm}`
+          }
           return (
             <div className="tourn-slide" key={tr.id} style={{ flex: `0 0 ${100 / per}%` }}>
             <div
@@ -1164,6 +1179,7 @@ export function TournamentsPanel({
               {/* HERO: canlı geri sayım EN ÜSTTE — tek baskın tipografik eleman (yalnız kayıt açık) */}
               {tr.status === 'open' && tr.starts_at && (
                 <div className="tr-clock">
+                  {startAt && <span className="tr-clock-at">{startAt}</span>}
                   <span className="tr-clock-lbl">{t('tourn.startsIn')}</span>
                   <Countdown target={tr.starts_at} className="tr-cd" />
                 </div>

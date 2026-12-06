@@ -14282,6 +14282,13 @@ button.acct-row-logout:hover:not(:disabled) {
   gap: 3px;
   margin: 0 0 2px;
 }
+.swiss-panel.tourn-panel .tr-clock-at {
+  font-family: var(--tv-font-display);
+  font-size: 1.15rem;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
 .swiss-panel.tourn-panel .tr-clock-lbl {
   font-size: 0.56rem;
   font-weight: 500;
